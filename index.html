@@ -73,23 +73,23 @@
     </div>
   </header>
 
-  <!-- 手機／窄螢幕收合式角落快選列（讓中央遊玩區完全清空） -->
+  <!-- 全裝置統一：頂部左右下拉式選單快選列（讓中央 3D 浮島區完全清空） -->
   <div id="mobile-bar" class="hud-element">
     <div class="mobile-bar-left">
-      <button id="btn-toggle-left" class="glass-pill compact-pill" title="切換浮島與光影共鳴">
+      <button id="btn-toggle-left" class="glass-pill compact-pill" title="展開雲海浮島下拉選單">
         <span>🏝️</span>
-        <span id="mobile-island-name">晨霧草嶼</span>
+        <span id="mobile-island-name">微光初嶼</span>
         <span class="caret">▾</span>
       </button>
-      <button id="btn-mobile-hint" class="glass-pill compact-pill" title="小光蝶提示">🦋</button>
+      <button id="btn-mobile-hint" class="glass-pill compact-pill" title="喚來小光蝶指引稜鏡方向">🦋 提示</button>
     </div>
-    <button id="btn-toggle-right" class="glass-pill compact-pill" title="切換日夜光影與微雨">
+    <button id="btn-toggle-right" class="glass-pill compact-pill" title="展開光影時段與八種氣候下拉選單">
       <span id="mobile-mood-label">🌅 晨霧</span>
       <span class="caret">▾</span>
     </button>
   </div>
 
-  <!-- 左側：浮島切換與光影共鳴（手機預設收合，點左上膠囊浮出） -->
+  <!-- 左側下拉式選單：雲海浮島（全裝置預設收合，點左上膠囊下拉展開） -->
   <aside id="left-panel" class="hud-element side-drawer">
     <div class="glass-card island-switcher">
       <div class="drawer-head">
@@ -97,17 +97,6 @@
         <button class="drawer-close" data-close-drawer="left" aria-label="關閉">✕</button>
       </div>
       <div id="island-tabs" class="island-tabs"></div>
-    </div>
-
-    <div id="puzzle-status-card" class="glass-card puzzle-card">
-      <div class="puzzle-header">
-        <span class="panel-label">光影共鳴</span>
-        <span id="bud-progress" class="progress-tag">0 / 1</span>
-      </div>
-      <p id="puzzle-hint-text" class="puzzle-hint">轉動稜鏡引導金光照亮花苞。</p>
-      <div id="puzzle-actions" class="puzzle-actions">
-        <button id="btn-gentle-hint" class="tiny-btn" title="喚來小光蝶指引方向">🦋 提示</button>
-      </div>
     </div>
   </aside>
 

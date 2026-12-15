@@ -326,23 +326,47 @@ body[data-mood="night"] .upkeep-tag {
   color: #fff;
 }
 
-/* 手機收合式快選列（桌機隱藏） */
+/* 全裝置統一：頂部左右下拉式選單列（桌機、平板、手機皆預設收合四周視窗） */
 #mobile-bar {
-  display: none;
+  position: fixed;
+  top: calc(max(14px, env(safe-area-inset-top)) + 48px);
+  left: 16px;
+  right: 16px;
+  z-index: 25;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  pointer-events: none;
+}
+
+#mobile-bar > *,
+.mobile-bar-left > * {
+  pointer-events: auto;
+}
+
+.mobile-bar-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .compact-pill {
-  padding: 6px 11px;
-  font-size: 12px;
+  padding: 6px 12px;
+  font-size: 12.5px;
   font-weight: 600;
   gap: 5px;
   cursor: pointer;
   font-family: inherit;
 }
 
+.compact-pill:hover {
+  transform: translateY(-1px);
+  border-color: var(--accent);
+}
+
 .caret {
   font-size: 10px;
-  opacity: 0.7;
+  opacity: 0.72;
 }
 
 .drawer-head {
@@ -357,7 +381,7 @@ body[data-mood="night"] .upkeep-tag {
 }
 
 .drawer-close {
-  display: none;
+  display: inline-block;
   border: none;
   background: transparent;
   color: var(--text-muted);
@@ -366,16 +390,29 @@ body[data-mood="night"] .upkeep-tag {
   padding: 2px 6px;
 }
 
-/* 左側面板（桌機常駐） */
-#left-panel {
+.drawer-close:hover {
+  color: var(--text-main);
+}
+
+/* 全裝置統一：周圍視窗改為下拉式選單，預設收合不擋畫面 */
+.side-drawer {
+  display: none !important;
   position: fixed;
-  top: 70px;
-  left: 16px;
-  width: 224px;
-  z-index: 20;
-  display: flex;
+  top: calc(max(14px, env(safe-area-inset-top)) + 88px);
+  z-index: 30;
   flex-direction: column;
   gap: 10px;
+}
+
+.side-drawer.drawer-open {
+  display: flex !important;
+  animation: toastIn 0.2s ease forwards;
+}
+
+/* 左側下拉選單 */
+#left-panel {
+  left: 16px;
+  width: 226px;
   pointer-events: none;
 }
 
@@ -499,13 +536,10 @@ body[data-mood="night"] .tiny-btn {
   border-color: transparent;
 }
 
-/* 右側面板（桌機常駐） */
+/* 右側下拉選單 */
 #right-panel {
-  position: fixed;
-  top: 70px;
   right: 16px;
-  width: 164px;
-  z-index: 20;
+  width: 184px;
 }
 
 .mood-grid {
@@ -1055,40 +1089,24 @@ body[data-mood="night"] .guide-item.secret-item {
     font-size: 13.5px;
   }
 
-  /* 顯示輕量收合按鈕列，中央 3D 畫面完全不受阻擋 */
+  /* 窄螢幕下拉選單緊湊定位 */
   #mobile-bar {
-    position: fixed;
     top: calc(max(8px, env(safe-area-inset-top)) + 40px);
     left: 10px;
     right: 10px;
-    z-index: 25;
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    pointer-events: none;
   }
 
-  #mobile-bar > *,
-  .mobile-bar-left > * {
-    pointer-events: auto;
+  .compact-pill {
+    padding: 5px 10px;
+    font-size: 12px;
   }
 
   .mobile-bar-left {
-    display: inline-flex;
-    align-items: center;
     gap: 6px;
   }
 
-  /* 左右側面板預設完全收合隱藏，僅點開時浮出 */
   .side-drawer {
-    display: none !important;
-    top: calc(max(8px, env(safe-area-inset-top)) + 78px) !important;
-    z-index: 30 !important;
-  }
-
-  .side-drawer.drawer-open {
-    display: flex !important;
-    animation: toastIn 0.22s ease forwards;
+    top: calc(max(8px, env(safe-area-inset-top)) + 78px);
   }
 
   #left-panel.drawer-open {
@@ -1098,11 +1116,7 @@ body[data-mood="night"] .guide-item.secret-item {
 
   #right-panel.drawer-open {
     right: 10px;
-    width: 172px;
-  }
-
-  .drawer-close {
-    display: inline-block;
+    width: 176px;
   }
 
   /* 單槽吐司貼在頂部快選列下方，不擋主浮島 */
