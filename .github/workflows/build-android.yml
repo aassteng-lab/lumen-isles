@@ -8,13 +8,15 @@ on:
         required: false
         default: '1'
       version_name:
-        description: '版本號（例如 2.6.0）'
+        description: '版本號（例如 3.0.0）'
         required: false
-        default: '2.6.0'
+        default: '3.0.0'
 
 jobs:
   build-android:
     runs-on: ubuntu-latest
+    env:
+      HAS_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -40,7 +42,7 @@ jobs:
       - name: Set Android versionCode & versionName
         env:
           V_CODE: ${{ github.event.inputs.version_code || '1' }}
-          V_NAME: ${{ github.event.inputs.version_name || '2.6.0' }}
+          V_NAME: ${{ github.event.inputs.version_name || '3.0.0' }}
         run: |
           sed -i "s/versionCode .*/versionCode ${V_CODE}/" android/app/build.gradle
           sed -i "s/versionName .*/versionName \"${V_NAME}\"/" android/app/build.gradle
@@ -56,7 +58,7 @@ jobs:
           path: android/app/build/outputs/apk/debug/app-debug.apk
 
       - name: Build & Sign Release AAB (Google Play 上架用)
-        if: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+        if: env.HAS_KEYSTORE == 'true'
         env:
           KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           STORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -72,7 +74,7 @@ jobs:
             -Pandroid.injected.signing.key.password="$KEY_PASS"
 
       - name: Upload Signed Release AAB artifact
-        if: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' }}
+        if: env.HAS_KEYSTORE == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: lumen-isles-google-play-aab
