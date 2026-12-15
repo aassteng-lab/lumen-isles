@@ -127,16 +127,20 @@ export class GameState {
               const fallbackAge = pDef ? Math.max(0, (Date.now() - (p.plantedAt || Date.now())) / 1000) : 0;
               const harvestsLeft =
                 typeof p.harvestsLeft === 'number' ? Math.max(0, Math.min(maxH, p.harvestsLeft)) : maxH;
-              const withered = Boolean(p.withered && harvestsLeft <= 0);
+              // v2.6：植物不枯萎，舊存檔中已耗盡次數的植栽直接化光消失並自動發放精華
+              if (p.withered || harvestsLeft <= 0) {
+                this.essence += (pDef?.recycleEssenceFull || 1) + (p.variant ? 1 : 0);
+                continue;
+              }
               normalizedPlants[k] = {
                 plantId: p.plantId,
                 variant: Boolean(p.variant),
                 plantedAt: p.plantedAt || Date.now(),
                 growthSec: typeof p.growthSec === 'number' ? p.growthSec : fallbackAge,
                 harvestsLeft,
-                withered,
-                stage: withered ? 4 : Math.min(3, typeof p.stage === 'number' ? p.stage : 0),
-                dewReady: withered ? false : Boolean(p.dewReady),
+                withered: false,
+                stage: Math.min(3, typeof p.stage === 'number' ? p.stage : 0),
+                dewReady: Boolean(p.dewReady),
                 dewProgressSec: typeof p.dewProgressSec === 'number' ? p.dewProgressSec : 0
               };
             }
@@ -1141,38 +1145,43 @@ export class GameState {
 
   harvestDewAt(islandId, key) {
     const entry = this.islands[islandId]?.plants?.[key];
-    if (!entry || !entry.dewReady || entry.withered) return { amount: 0, witheredNow: false, savedCharge: false };
+    if (!entry || !entry.dewReady || entry.withered) {
+      return { amount: 0, vanishedNow: false, vanishEssence: 0, savedCharge: false };
+    }
     const def = PLANTS.find((p) => p.id === entry.plantId);
     const bonuses = this.getIslandBonuses(islandId);
     const bonusStage = Math.min(def?.stageBonusMax || 2, entry.stage);
-    const variantBonus = entry.variant ? 2 : 0;
+    const isVariant = Boolean(entry.variant);
+    const variantBonus = isVariant ? 2 : 0;
     const base = def ? def.dewYield + bonusStage + variantBonus : 3;
     const amount = Math.max(1, Math.round(base * bonuses.yieldMult));
     entry.dewReady = false;
     entry.dewProgressSec = 0;
 
-    // 依採收次數遞減壽命（薄霧／靜雪氣候有機率護花不扣次）
+    // 依採收次數遞減壽命；採滿次數後「不枯萎」，直接化作星光消失並自動獲得精華！
     if (typeof entry.harvestsLeft !== 'number') {
       entry.harvestsLeft = def?.maxHarvests || 8;
     }
     let savedCharge = false;
-    let witheredNow = false;
+    let vanishedNow = false;
+    let vanishEssence = 0;
     if (this.tutorialDone) {
       if (bonuses.saveHarvestChance > 0 && Math.random() < bonuses.saveHarvestChance) {
         savedCharge = true;
       } else {
         entry.harvestsLeft = Math.max(0, entry.harvestsLeft - 1);
         if (entry.harvestsLeft <= 0) {
-          entry.withered = true;
-          entry.stage = 4;
-          witheredNow = true;
+          vanishedNow = true;
+          vanishEssence = (def?.recycleEssenceFull || 1) + (isVariant ? 1 : 0);
+          this.essence += vanishEssence;
+          delete this.islands[islandId].plants[key];
         }
       }
     }
 
     this.lumen += amount;
     this.save();
-    return { amount, witheredNow, savedCharge, plant: def, isVariant: Boolean(entry.variant) };
+    return { amount, vanishedNow, vanishEssence, savedCharge, plant: def, isVariant };
   }
 
   getTotalReadyDewCount() {
@@ -1190,23 +1199,30 @@ export class GameState {
     let totalLumen = 0;
     let totalCount = 0;
     let islandsTouched = 0;
-    let witheredCount = 0;
+    let vanishedCount = 0;
+    let vanishEssenceTotal = 0;
+    const vanishedKeysByIsland = {};
 
     for (const id of Object.keys(this.islands)) {
       const plants = this.islands[id]?.plants || {};
       let islandHits = 0;
       for (const key of Object.keys(plants)) {
-        if (plants[key].dewReady && !plants[key].withered) {
+        if (plants[key] && plants[key].dewReady && !plants[key].withered) {
           const r = this.harvestDewAt(id, key);
           totalLumen += r.amount;
           totalCount++;
           islandHits++;
-          if (r.witheredNow) witheredCount++;
+          if (r.vanishedNow) {
+            vanishedCount++;
+            vanishEssenceTotal += r.vanishEssence;
+            if (!vanishedKeysByIsland[id]) vanishedKeysByIsland[id] = [];
+            vanishedKeysByIsland[id].push(key);
+          }
         }
       }
       if (islandHits > 0) islandsTouched++;
     }
-    return { total: totalLumen, count: totalCount, islandsTouched, witheredCount };
+    return { total: totalLumen, count: totalCount, islandsTouched, vanishedCount, vanishEssenceTotal, vanishedKeysByIsland };
   }
 
   // ==================== 訪客日常互動（2 小時冷卻＋喜好天氣加成＋低機率神祕服裝） ====================

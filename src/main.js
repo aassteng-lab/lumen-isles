@@ -1,5 +1,5 @@
-// 《光嶼微瀾》v2.5 主控制器：
-// 5 種植物低機率隱藏變異版、光盤過關消散騰出大面積並僅留中央石柱發光、8 種氣候效果與旋律、旅人衣櫥換裝
+// 《光嶼微瀾》v2.6 主控制器：
+// 滿採化光消散不枯萎、全裝置頂部下拉式選單、免費光球苔限種 2 株、12 步全功能實作新手導覽
 
 import { ISLANDS, MOODS, MOOD_ORDER, WEATHERS, PLANTS, DECORATIONS, GIFTS, OUTFITS, VISITORS, TUTORIAL_STEPS } from './data.js';
 import { CozyAudio } from './audio.js';
@@ -36,10 +36,6 @@ const el = {
   leftPanel: document.getElementById('left-panel'),
   rightPanel: document.getElementById('right-panel'),
   islandTabs: document.getElementById('island-tabs'),
-  budProgress: document.getElementById('bud-progress'),
-  puzzleHintText: document.getElementById('puzzle-hint-text'),
-  puzzleActions: document.getElementById('puzzle-actions'),
-  btnGentleHint: document.getElementById('btn-gentle-hint'),
   moodBtns: Array.from(document.querySelectorAll('.mood-btn[data-mood]')),
   weatherBtns: Array.from(document.querySelectorAll('.mood-btn[data-weather]')),
   weatherEffectTag: document.getElementById('weather-effect-tag'),
@@ -142,7 +138,7 @@ function toggleDrawer(side) {
   renderTutorial();
 }
 
-// ==================== 8 步驟全介面實作式新手導覽 ====================
+// ==================== 12 步驟全功能實作式新手導覽 ====================
 
 function clearTutorialHighlight() {
   if (highlightedEl) {
@@ -179,13 +175,13 @@ function renderTutorial() {
   } else if (step.id === 'awaken') {
     el.tutorialText.textContent = step.text;
     if (!engine.hintButterfly) engine.showGentleHint();
-    setTutorialHighlight(isCompactScreen() ? '#btn-mobile-hint' : '#btn-gentle-hint');
+    setTutorialHighlight('#btn-mobile-hint');
   } else if (step.id === 'plant') {
     if (!curAwakened) {
-      el.tutorialText.textContent = '先喚醒這座浮島，或切回已甦醒浮島播種';
-      setTutorialHighlight(isCompactScreen() ? '#btn-toggle-left' : '#left-panel');
+      el.tutorialText.textContent = '先喚醒這座浮島，或從左上「🏝️ ▾」切回已甦醒浮島播種';
+      setTutorialHighlight('#btn-toggle-left');
     } else if (activeDockTab !== 'seed') {
-      el.tutorialText.textContent = '【免費植栽】先點下方「🌱 植栽」分頁';
+      el.tutorialText.textContent = '【免費植栽與限量】先點下方「🌱 植栽」分頁';
       setTutorialHighlight('#tab-seed');
     } else if (!selectedTool.startsWith('seed:')) {
       el.tutorialText.textContent = step.text;
@@ -193,46 +189,60 @@ function renderTutorial() {
     } else {
       el.tutorialText.textContent = '現在輕點島上任一塊空草地免費種下去！';
     }
+  } else if (step.id === 'recycle') {
+    if (activeDockTab !== 'seed') {
+      el.tutorialText.textContent = '【採集回收工具】先切回「🌱 植栽」分頁';
+      setTutorialHighlight('#tab-seed');
+    } else {
+      el.tutorialText.textContent = step.text;
+      setTutorialHighlight('[data-tool="recycle-plant"]');
+    }
   } else if (step.id === 'decorate') {
     if (!curAwakened) {
-      el.tutorialText.textContent = '先喚醒這座浮島，或切回已甦醒浮島佈置';
-      setTutorialHighlight(isCompactScreen() ? '#btn-toggle-left' : '#left-panel');
+      el.tutorialText.textContent = '先喚醒這座浮島，或從左上「🏝️ ▾」切回已甦醒浮島佈置';
+      setTutorialHighlight('#btn-toggle-left');
     } else if (activeDockTab !== 'deco') {
-      el.tutorialText.textContent = '【功能小物】先點下方「🏮 佈置」分頁';
+      el.tutorialText.textContent = '【功能佈置小物】先點下方「🏮 佈置」分頁';
       setTutorialHighlight('#tab-deco');
     } else if (!selectedTool.startsWith('deco:')) {
-      el.tutorialText.textContent = '點選「🏮 暖光石燈」（6 小時耐久，🔧 可修護）';
+      el.tutorialText.textContent = '點選「🏮 暖光石燈」（小時耐久，可點小物檢視耐久）';
       setTutorialHighlight('[data-tool="deco:lantern"]');
     } else {
       el.tutorialText.textContent = '現在輕點島上任一塊空草地擺放小物！';
     }
-  } else if (step.id === 'guide') {
-    el.tutorialText.textContent = step.text;
-    setTutorialHighlight('#btn-field-guide');
-  } else if (step.id === 'mood_weather') {
-    el.tutorialText.textContent = step.text;
-    if (isCompactScreen()) {
-      if (el.rightPanel.classList.contains('drawer-open')) {
-        setTutorialHighlight('#right-panel .weather-grid');
-      } else {
-        setTutorialHighlight('#btn-toggle-right');
-      }
+  } else if (step.id === 'deco_tools') {
+    if (activeDockTab !== 'deco') {
+      el.tutorialText.textContent = '【修護與收回小物】先切到「🏮 佈置」分頁';
+      setTutorialHighlight('#tab-deco');
     } else {
-      setTutorialHighlight('#right-panel .weather-grid');
+      el.tutorialText.textContent = step.text;
+      setTutorialHighlight('[data-tool="repair-deco"]');
     }
   } else if (step.id === 'gift_visitor') {
     el.tutorialText.textContent = step.text;
     setTutorialHighlight('#tab-gift');
+  } else if (step.id === 'mood_weather') {
+    el.tutorialText.textContent = step.text;
+    if (el.rightPanel.classList.contains('drawer-open')) {
+      setTutorialHighlight('#right-panel .weather-grid');
+    } else {
+      setTutorialHighlight('#btn-toggle-right');
+    }
+  } else if (step.id === 'guide') {
+    el.tutorialText.textContent = step.text;
+    setTutorialHighlight('#btn-field-guide');
+  } else if (step.id === 'wardrobe') {
+    el.tutorialText.textContent = step.text;
+    setTutorialHighlight('#btn-wardrobe');
+  } else if (step.id === 'photo_audio') {
+    el.tutorialText.textContent = step.text;
+    setTutorialHighlight('#btn-photo-mode');
   } else if (step.id === 'switch_island') {
     el.tutorialText.textContent = step.text;
-    if (isCompactScreen()) {
-      if (el.leftPanel.classList.contains('drawer-open')) {
-        setTutorialHighlight('#island-tabs');
-      } else {
-        setTutorialHighlight('#btn-toggle-left');
-      }
-    } else {
+    if (el.leftPanel.classList.contains('drawer-open')) {
       setTutorialHighlight('#island-tabs');
+    } else {
+      setTutorialHighlight('#btn-toggle-left');
     }
   }
 }
@@ -281,12 +291,8 @@ const engine = new LumenEngine(el.canvasContainer, {
 
   onPuzzleProgress(lit, total, awakened) {
     const def = state.getIslandDef();
-    el.budProgress.textContent = awakened ? '已甦醒 ✦' : `${lit} / ${total}`;
-    el.islandSubtitle.textContent = `${def.name} · ${awakened ? '微光綻放' : '沉睡中'}`;
-    el.mobileIslandName.textContent = def.name;
-    el.puzzleHintText.textContent = awakened ? def.awakeText : def.hintText;
-    el.btnGentleHint.classList.toggle('hidden', awakened);
-    el.puzzleActions.classList.toggle('hidden', awakened);
+    el.islandSubtitle.textContent = awakened ? `${def.name} · 微光綻放` : `${def.name} · 花苞 ${lit}/${total}`;
+    el.mobileIslandName.textContent = awakened ? def.name : `${def.name} (${lit}/${total})`;
     el.btnMobileHint.classList.toggle('hidden', awakened);
   },
 
@@ -453,16 +459,21 @@ const engine = new LumenEngine(el.canvasContainer, {
     const res = state.harvestDewAt(state.currentIslandId, key);
     if (res.amount > 0) {
       audio.playHarvest(harvestCombo++);
-      const updated = state.getIslandState().plants[key];
-      engine.syncPlantMesh(key, updated, res.witheredNow);
-      if (hitPoint) engine.spawnBurst(hitPoint, 0xffe596, 10);
       const displayName = res.isVariant ? `✨ ${res.plant.variantName}` : res.plant.name;
-      if (res.witheredNow) {
-        showToast(`✦ +${res.amount} 微光 · 🍂《${displayName}》已完成全數採收，點它歸土領精華`, 2600);
-      } else if (res.savedCharge) {
-        showToast(`✦ +${res.amount} 微光（護花未扣採收次數！）`, 2000);
+      if (res.vanishedNow) {
+        engine.removePlantMesh(key, true);
+        if (hitPoint) engine.spawnBurst(hitPoint, 0xffe596, 16);
+        showToast(`✦ +${res.amount} 微光 · ✨《${displayName}》已圓滿採收化光消失 +${res.vanishEssence} 🌿精華`, 2800);
+        refreshVisitors();
       } else {
-        showToast(`✦ +${res.amount} 微光（剩餘採收 ${updated.harvestsLeft} 次）`, 1800);
+        const updated = state.getIslandState().plants[key];
+        engine.syncPlantMesh(key, updated, false);
+        if (hitPoint) engine.spawnBurst(hitPoint, 0xffe596, 10);
+        if (res.savedCharge) {
+          showToast(`✦ +${res.amount} 微光（護花未扣採收次數！）`, 2000);
+        } else {
+          showToast(`✦ +${res.amount} 微光（剩餘採收 ${updated.harvestsLeft} 次）`, 1800);
+        }
       }
       refreshAllUI();
     } else {
@@ -686,6 +697,11 @@ function selectTool(toolId) {
   document.querySelectorAll('.tool-btn').forEach((b) => {
     b.classList.toggle('active', b.dataset.tool === toolId);
   });
+  if (toolId === 'recycle-plant') {
+    completeTutorialAction('recycle');
+  } else if (toolId === 'repair-deco' || toolId === 'remove-deco') {
+    completeTutorialAction('deco_tools');
+  }
   renderTutorial();
 }
 
@@ -897,7 +913,7 @@ function renderFieldGuide() {
       <div class="guide-item-icon">${found ? p.emoji : p.secret ? '🌌' : '❔'}</div>
       <div class="guide-item-name">${found ? p.name : p.secret ? (unlocked ? `${p.name}（未播種）` : '？？？ 隱藏植栽') : '未知植栽'}</div>
       <div class="guide-item-tag">${unlocked ? `${p.tag} · ${costTxt} · 露珠✦${p.dewYield}` : '隱藏線索'}</div>
-      <div class="guide-item-poem">${found ? p.poem : p.secret ? p.secretHint : '喚醒浮島後播種即可收錄。採收滿次數可謝幕歸土提煉精華。'}<br><span style="color:#b8864b;font-weight:600;">${variantLine}</span></div>
+      <div class="guide-item-poem">${found ? p.poem : p.secret ? p.secretHint : '喚醒浮島後播種即可收錄。採收滿次數會化作星光消失並自動獲得精華。'}<br><span style="color:#b8864b;font-weight:600;">${variantLine}</span></div>
     `;
     el.guidePlants.appendChild(card);
   }
@@ -968,7 +984,6 @@ const triggerGentleHint = () => {
     showToast('🦋 跟隨小光蝶調整稜鏡', 2000);
   }
 };
-el.btnGentleHint.addEventListener('click', triggerGentleHint);
 el.btnMobileHint.addEventListener('click', triggerGentleHint);
 
 el.btnTutorial.addEventListener('click', () => {
@@ -986,18 +1001,23 @@ el.btnTutorialSkip.addEventListener('click', () => {
 });
 
 el.btnHarvestAll.addEventListener('click', () => {
-  const { total, count, islandsTouched, witheredCount } = state.harvestAllIslandsDew();
+  const { total, count, islandsTouched, vanishedCount, vanishEssenceTotal, vanishedKeysByIsland } = state.harvestAllIslandsDew();
   if (count > 0) {
     for (let i = 0; i < Math.min(count, 4); i++) {
       setTimeout(() => audio.playHarvest(i), i * 90);
+    }
+    const vanishedHere = vanishedKeysByIsland[state.currentIslandId] || [];
+    for (const vKey of vanishedHere) {
+      engine.removePlantMesh(vKey, true);
     }
     const plants = state.getIslandState().plants;
     for (const [key, entry] of Object.entries(plants)) {
       engine.syncPlantMesh(key, entry, false);
     }
     const scope = islandsTouched > 1 ? `全 ${islandsTouched} 島` : '全島';
-    const wNote = witheredCount > 0 ? ` · ${witheredCount} 株謝幕歸土` : '';
-    showToast(`✨ 一鍵領取${scope} ${count} 份微光 (+${total})${wNote}`, 2400);
+    const vNote = vanishedCount > 0 ? ` · ${vanishedCount} 株滿採化光 +${vanishEssenceTotal} 🌿精華` : '';
+    showToast(`✨ 一鍵領取${scope} ${count} 份微光 (+${total})${vNote}`, 2600);
+    if (vanishedHere.length > 0) refreshVisitors();
     refreshAllUI();
   }
 });
@@ -1020,12 +1040,14 @@ el.btnAutoCycle.addEventListener('click', () => {
 el.btnAudio.addEventListener('click', () => {
   const muted = audio.toggleMute();
   el.btnAudio.textContent = muted ? '🔇' : '🔊';
+  completeTutorialAction('photo_audio');
 });
 
 el.btnWardrobe.addEventListener('click', () => {
   closeDrawers();
   renderWardrobe();
   el.wardrobeModal.classList.remove('hidden');
+  completeTutorialAction('wardrobe');
 });
 
 el.btnCloseWardrobe.addEventListener('click', () => {
@@ -1057,7 +1079,10 @@ function setPhotoMode(enabled) {
   el.photoBar.classList.toggle('hidden', !enabled);
 }
 
-el.btnPhotoMode.addEventListener('click', () => setPhotoMode(true));
+el.btnPhotoMode.addEventListener('click', () => {
+  setPhotoMode(true);
+  completeTutorialAction('photo_audio');
+});
 el.btnExitPhoto.addEventListener('click', () => setPhotoMode(false));
 
 el.btnSnapPhoto.addEventListener('click', () => {
@@ -1088,7 +1113,6 @@ window.addEventListener('keydown', (e) => {
 });
 
 window.addEventListener('resize', () => {
-  if (!isCompactScreen()) closeDrawers();
   renderTutorial();
 });
 
