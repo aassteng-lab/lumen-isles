@@ -8,9 +8,9 @@ on:
         required: false
         default: '1'
       marketing_version:
-        description: '版本號（例如 3.0.0）'
+        description: '版本號（例如 4.0.0）'
         required: false
-        default: '3.0.0'
+        default: '4.0.0'
 
 jobs:
   build-ios:
@@ -36,7 +36,7 @@ jobs:
       - name: Configure iOS Info.plist (免加密合規聲明與版本號)
         env:
           B_NUM: ${{ github.event.inputs.build_number || '1' }}
-          M_VER: ${{ github.event.inputs.marketing_version || '3.0.0' }}
+          M_VER: ${{ github.event.inputs.marketing_version || '4.0.0' }}
         run: |
           PLIST="ios/App/App/Info.plist"
           /usr/libexec/PlistBuddy -c "Delete :ITSAppUsesNonExemptEncryption" "$PLIST" 2>/dev/null || true

@@ -8,9 +8,9 @@ on:
         required: false
         default: '1'
       version_name:
-        description: '版本號（例如 3.0.0）'
+        description: '版本號（例如 4.0.0）'
         required: false
-        default: '3.0.0'
+        default: '4.0.0'
 
 jobs:
   build-android:
@@ -42,7 +42,7 @@ jobs:
       - name: Set Android versionCode & versionName
         env:
           V_CODE: ${{ github.event.inputs.version_code || '1' }}
-          V_NAME: ${{ github.event.inputs.version_name || '3.0.0' }}
+          V_NAME: ${{ github.event.inputs.version_name || '4.0.0' }}
         run: |
           sed -i "s/versionCode .*/versionCode ${V_CODE}/" android/app/build.gradle
           sed -i "s/versionName .*/versionName \"${V_NAME}\"/" android/app/build.gradle
