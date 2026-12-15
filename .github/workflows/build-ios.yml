@@ -1,0 +1,120 @@
+name: Build iOS App (App Store IPA on macOS)
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_number:
+        description: 'iOS Build Number（每次上傳 App Store Connect 必須遞增，例如 1, 2, 3）'
+        required: false
+        default: '1'
+      marketing_version:
+        description: '版本號（例如 2.6.0）'
+        required: false
+        default: '2.6.0'
+
+jobs:
+  build-ios:
+    runs-on: macos-15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Install dependencies & sync Capacitor iOS
+        run: |
+          npm install
+          npm run cap:init:ios
+          npm run assets:generate
+          npm run cap:sync
+
+      - name: Configure iOS Info.plist (免加密合規聲明與版本號)
+        env:
+          B_NUM: ${{ github.event.inputs.build_number || '1' }}
+          M_VER: ${{ github.event.inputs.marketing_version || '2.6.0' }}
+        run: |
+          PLIST="ios/App/App/Info.plist"
+          /usr/libexec/PlistBuddy -c "Delete :ITSAppUsesNonExemptEncryption" "$PLIST" 2>/dev/null || true
+          /usr/libexec/PlistBuddy -c "Add :ITSAppUsesNonExemptEncryption bool false" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${M_VER}" "$PLIST"
+          /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${B_NUM}" "$PLIST"
+
+      - name: Verify iOS Simulator Build (無憑證時也可先驗證 iOS 專案編譯通過)
+        if: ${{ secrets.IOS_P12_BASE64 == '' }}
+        working-directory: ios/App
+        run: |
+          xcodebuild -workspace App.xcworkspace \
+            -scheme App \
+            -configuration Debug \
+            -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+
+      - name: Build Signed Release IPA (已設定 Apple Developer 憑證時自動產出上架檔)
+        if: ${{ secrets.IOS_P12_BASE64 != '' }}
+        env:
+          P12_B64: ${{ secrets.IOS_P12_BASE64 }}
+          P12_PASS: ${{ secrets.IOS_P12_PASSWORD }}
+          PROVISION_B64: ${{ secrets.IOS_PROVISION_PROFILE_BASE64 }}
+          TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          KEYCHAIN_PASS: 'ci-temp-keychain-pass'
+        run: |
+          echo "$P12_B64" | base64 --decode > cert.p12
+          echo "$PROVISION_B64" | base64 --decode > profile.mobileprovision
+
+          security create-keychain -p "$KEYCHAIN_PASS" build.keychain
+          security default-keychain -s build.keychain
+          security unlock-keychain -p "$KEYCHAIN_PASS" build.keychain
+          security set-keychain-settings -t 3600 -u build.keychain
+          security import cert.p12 -k build.keychain -P "$P12_PASS" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASS" build.keychain
+
+          mkdir -p ~/Library/MobileDevice/Provisioning\ Profiles
+          PROFILE_UUID=$(/usr/libexec/PlistBuddy -c 'Print :UUID' /dev/stdin <<< $(security cms -D -i profile.mobileprovision))
+          PROFILE_NAME=$(/usr/libexec/PlistBuddy -c 'Print :Name' /dev/stdin <<< $(security cms -D -i profile.mobileprovision))
+          cp profile.mobileprovision ~/Library/MobileDevice/Provisioning\ Profiles/"${PROFILE_UUID}.mobileprovision"
+
+          cat <<EOF > ExportOptions.plist
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key>
+            <string>app-store-connect</string>
+            <key>signingStyle</key>
+            <string>manual</string>
+            <key>teamID</key>
+            <string>${TEAM_ID}</string>
+            <key>provisioningProfiles</key>
+            <dict>
+              <key>com.titanteng.lumenisles</key>
+              <string>${PROFILE_NAME}</string>
+            </dict>
+          </dict>
+          </plist>
+          EOF
+
+          xcodebuild -workspace ios/App/App.xcworkspace \
+            -scheme App \
+            -configuration Release \
+            -archivePath build/LumenIsles.xcarchive \
+            DEVELOPMENT_TEAM="$TEAM_ID" \
+            CODE_SIGN_STYLE=Manual \
+            PROVISIONING_PROFILE_SPECIFIER="$PROFILE_NAME" \
+            archive
+
+          xcodebuild -exportArchive \
+            -archivePath build/LumenIsles.xcarchive \
+            -exportPath build/ipa \
+            -exportOptionsPlist ExportOptions.plist
+
+      - name: Upload Signed IPA artifact
+        if: ${{ secrets.IOS_P12_BASE64 != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: lumen-isles-app-store-ipa
+          path: build/ipa/*.ipa
