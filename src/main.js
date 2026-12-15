@@ -1,7 +1,7 @@
-// 《光嶼微瀾》v2.6 主控制器：
-// 滿採化光消散不枯萎、全裝置頂部下拉式選單、免費光球苔限種 2 株、12 步全功能實作新手導覽
+// 《光嶼微瀾》v4.0 主控制器：
+// 九宮正方形合體大浮島、山岳靈峰河流木橋高耗資造景、8 植栽(全含隱藏變異)、9 小物、10 訪客、11 套服裝與 13 步教學
 
-import { ISLANDS, MOODS, MOOD_ORDER, WEATHERS, PLANTS, DECORATIONS, GIFTS, OUTFITS, VISITORS, TUTORIAL_STEPS } from './data.js';
+import { ISLANDS, MOODS, MOOD_ORDER, WEATHERS, PLANTS, DECORATIONS, TERRAINS, GIFTS, OUTFITS, VISITORS, TUTORIAL_STEPS } from './data.js';
 import { CozyAudio } from './audio.js';
 import { GameState } from './state.js';
 import { LumenEngine } from './engine.js';
@@ -42,11 +42,13 @@ const el = {
   btnAutoCycle: document.getElementById('btn-auto-cycle'),
   tabSeed: document.getElementById('tab-seed'),
   tabDeco: document.getElementById('tab-deco'),
+  tabTerrain: document.getElementById('tab-terrain'),
   tabGift: document.getElementById('tab-gift'),
   tabSeedCap: document.getElementById('tab-seed-cap'),
   tabDecoCap: document.getElementById('tab-deco-cap'),
   seedButtons: document.getElementById('seed-buttons'),
   decoButtons: document.getElementById('deco-buttons'),
+  terrainButtons: document.getElementById('terrain-buttons'),
   giftButtons: document.getElementById('gift-buttons'),
   tutorialBanner: document.getElementById('tutorial-banner'),
   tutorialStepBadge: document.getElementById('tutorial-step-badge'),
@@ -218,6 +220,9 @@ function renderTutorial() {
       el.tutorialText.textContent = step.text;
       setTutorialHighlight('[data-tool="repair-deco"]');
     }
+  } else if (step.id === 'terraforming') {
+    el.tutorialText.textContent = step.text;
+    setTutorialHighlight('#tab-terrain');
   } else if (step.id === 'gift_visitor') {
     el.tutorialText.textContent = step.text;
     setTutorialHighlight('#tab-gift');
@@ -339,9 +344,29 @@ const engine = new LumenEngine(el.canvasContainer, {
     }
   },
 
-  onTileClick(key) {
+  onTileClick(key, tileInfo = {}) {
     closeDrawers();
     if (selectedTool === 'interact') return;
+
+    if (selectedTool.startsWith('terrain:')) {
+      const terrainId = selectedTool.slice(8);
+      const res = state.applyTerrainAt(state.currentIslandId, key, terrainId, tileInfo);
+      if (!res.ok) {
+        showToast(res.reason, 2600);
+        return;
+      }
+      engine.syncTerrainEdit(key, res.newKind, true);
+      if (terrainId === 'clear_terrain') {
+        audio.playPlant();
+        showToast('🌱 已整平復原為可種植草地（-20 微光）', 2200);
+      } else {
+        audio.playIslandAwake();
+        showToast(`${res.terrain.emoji} 已規劃《${res.terrain.name}》！${res.terrain.tag}`, 2800);
+      }
+      refreshAllUI();
+      refreshVisitors();
+      return;
+    }
 
     if (selectedTool === 'remove-deco') {
       showToast('請直接點擊已擺放的小物收回', 1800);
@@ -638,7 +663,8 @@ function buildDockButtons() {
   for (const d of DECORATIONS) {
     if (d.secret && !state.isSecretUnlocked(d.id)) continue;
     const curCount = state.getDecoCountByType(state.currentIslandId, d.id);
-    const atLimit = d.maxPerIsland && curCount >= d.maxPerIsland;
+    const effLimit = state.getEffectiveDecoLimit(d.id, state.currentIslandId);
+    const atLimit = d.maxPerIsland && curCount >= effLimit;
     const btn = document.createElement('button');
     btn.className = `tool-btn ${selectedTool === `deco:${d.id}` ? 'active' : ''} ${atLimit ? 'at-limit' : ''}`;
     btn.dataset.tool = `deco:${d.id}`;
@@ -646,7 +672,7 @@ function buildDockButtons() {
     btn.innerHTML = `
       <span class="tool-emoji">${d.emoji}</span>
       <span class="tool-name">${d.name}</span>
-      <span class="tool-cost">✦${d.cost} · ${curCount}/${d.maxPerIsland}</span>
+      <span class="tool-cost">✦${d.cost} · ${curCount}/${effLimit}</span>
     `;
     btn.addEventListener('click', () => selectTool(`deco:${d.id}`));
     el.decoButtons.appendChild(btn);
@@ -676,6 +702,23 @@ function buildDockButtons() {
   removeBtn.addEventListener('click', () => selectTool('remove-deco'));
   el.decoButtons.appendChild(removeBtn);
 
+  el.terrainButtons.innerHTML = '';
+  for (const t of TERRAINS) {
+    const canAfford = state.lumen >= t.lumenCost && state.essence >= t.essenceCost;
+    const costLabel = t.essenceCost > 0 ? `✦${t.lumenCost} 🌿${t.essenceCost}` : `✦${t.lumenCost}`;
+    const btn = document.createElement('button');
+    btn.className = `tool-btn ${selectedTool === `terrain:${t.id}` ? 'active' : ''} ${canAfford ? '' : 'at-limit'}`;
+    btn.dataset.tool = `terrain:${t.id}`;
+    btn.title = `${t.name}（${t.tag}）：${t.desc}`;
+    btn.innerHTML = `
+      <span class="tool-emoji">${t.emoji}</span>
+      <span class="tool-name">${t.name}</span>
+      <span class="tool-cost">${costLabel}</span>
+    `;
+    btn.addEventListener('click', () => selectTool(`terrain:${t.id}`));
+    el.terrainButtons.appendChild(btn);
+  }
+
   el.giftButtons.innerHTML = '';
   for (const g of GIFTS) {
     const rem = state.getGiftDailyRemaining(g.id);
@@ -704,11 +747,15 @@ function setDockTab(tab) {
   activeDockTab = tab;
   el.tabSeed.classList.toggle('active', tab === 'seed');
   el.tabDeco.classList.toggle('active', tab === 'deco');
+  el.tabTerrain.classList.toggle('active', tab === 'terrain');
   el.tabGift.classList.toggle('active', tab === 'gift');
   el.seedButtons.classList.toggle('hidden', tab !== 'seed');
   el.decoButtons.classList.toggle('hidden', tab !== 'deco');
+  el.terrainButtons.classList.toggle('hidden', tab !== 'terrain');
   el.giftButtons.classList.toggle('hidden', tab !== 'gift');
-  if (tab === 'gift') {
+  if (tab === 'terrain') {
+    completeTutorialAction('terraforming');
+  } else if (tab === 'gift') {
     completeTutorialAction('gift_visitor');
   }
   renderTutorial();
@@ -732,7 +779,7 @@ function loadCurrentIslandView(highlightIslandId = null) {
   const ist = state.getIslandState();
   const def = state.getIslandDef();
   const mergedDefs = state.isMergedSanctuary() ? state.getMergedIslandDefs() : null;
-  engine.loadIsland(def, ist, mergedDefs, highlightIslandId);
+  engine.loadIsland(def, ist, mergedDefs, highlightIslandId, state.terrainEdits);
   engine.setTravelerOutfit(state.getOutfitDef(), false);
 }
 
@@ -929,12 +976,14 @@ function renderWardrobe() {
     const unlocked = state.unlockedOutfits.includes(o.id);
     const equipped = state.equippedOutfit === o.id;
     const card = document.createElement('div');
-    card.className = `guide-item outfit-card ${unlocked ? '' : 'locked'} ${equipped ? 'equipped' : ''}`;
+    card.className = `guide-item outfit-card ${unlocked ? '' : 'locked'} ${equipped ? 'equipped' : ''} ${o.secret ? 'secret-item' : ''}`;
+    const lockedTag = o.secret ? '✨ 隱藏限定（高階極低機率）' : '訪客神祕禮物（極低機率）';
+    const lockedDesc = o.secretHint || '與光影訪客互動或送禮時，有極低機率獲贈這套神祕服裝！';
     card.innerHTML = `
-      <div class="guide-item-icon">${unlocked ? o.emoji : '🎁'}</div>
-      <div class="guide-item-name">${unlocked ? o.name : '？？？ 神祕服裝'}</div>
-      <div class="guide-item-tag">${equipped ? '✦ 穿著中' : unlocked ? '點擊換裝' : '訪客神祕禮物（極低機率）'}</div>
-      <div class="guide-item-poem">${unlocked ? o.desc : '與光影訪客互動或送禮時，有極低機率獲贈這套神祕服裝！'}</div>
+      <div class="guide-item-icon">${unlocked ? o.emoji : o.secret ? '👑' : '🎁'}</div>
+      <div class="guide-item-name">${unlocked ? o.name : o.secret ? '？？？ 隱藏限定服裝' : '？？？ 神祕服裝'}</div>
+      <div class="guide-item-tag">${equipped ? '✦ 穿著中' : unlocked ? (o.secret ? '✨ 隱藏限定 · 點擊換裝' : '點擊換裝') : lockedTag}</div>
+      <div class="guide-item-poem">${unlocked ? o.desc : lockedDesc}</div>
       ${
         unlocked
           ? `<div class="outfit-swatch">
@@ -988,7 +1037,9 @@ function renderFieldGuide() {
         ? `+${bond.skillValue}微光`
         : v.id === 'stardragon'
           ? `+${bond.skillValue}秒祝福`
-          : `+${Math.round(bond.skillValue * 100)}%`;
+          : v.id === 'owl'
+            ? `-${Math.round(bond.skillValue * 100)}%耗損`
+            : `+${Math.round(bond.skillValue * 100)}%`;
     const nextStr = bond.nextMinExp !== null ? `${bond.exp}/${bond.nextMinExp}` : 'MAX';
     const remSec = state.getVisitorCooldownRemainingSec(v.id, state.currentIslandId);
     const cdText = remSec === 0 ? '✨ 可互動' : `⏳ ${formatCooldown(remSec)}`;
@@ -1029,6 +1080,7 @@ document.querySelector('.tool-btn[data-tool="interact"]').addEventListener('clic
 
 el.tabSeed.addEventListener('click', () => setDockTab('seed'));
 el.tabDeco.addEventListener('click', () => setDockTab('deco'));
+el.tabTerrain.addEventListener('click', () => setDockTab('terrain'));
 el.tabGift.addEventListener('click', () => setDockTab('gift'));
 
 el.btnToggleLeft.addEventListener('click', () => toggleDrawer('left'));

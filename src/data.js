@@ -1,5 +1,5 @@
-// 《光嶼微瀾》v2.4 核心資料：
-// 8 種氣候（含正向與負面取捨效果）、採收次數壽命、小時制小物耐久、訪客喜好天氣、免費初始植栽與旅人衣櫥
+// 《光嶼微瀾》v4.0 核心資料：
+// 9 座浮島九宮格正方形合體、8 種植栽(全含隱藏變異版)、9 件小物、10 位訪客、11 套服裝與山岳河流高耗資地形造景
 
 export const DIRS = [
   { dx: 0, dz: -1, rotY: 0 },           // 0: 北 (-Z)
@@ -291,7 +291,65 @@ export const PLANTS = [
     variantGlow: 0xd9a6ff,
     tag: '隱藏 · 限2 · 可採收 14 次',
     secretHint: '傳聞在「🌙 星夜」且飄落「✨ 星塵」時播種或採集，便會偶遇月魄花種。',
-    poem: '八瓣晶透月蓮於星夜綻放，滿開或謝幕歸土可提煉雙倍「🌿 植萃精華」。'
+    poem: '八瓣晶透月蓮於星夜綻放，滿開或採滿消散可提煉雙倍「🌿 植萃精華」。'
+  },
+  {
+    id: 'bamboo_sprout',
+    name: '雲竹',
+    emoji: '🎋',
+    cost: 28,
+    stageSeconds: 82,
+    maxHarvests: 8,
+    dewYield: 6,
+    dewInterval: 84,
+    stageBonusMax: 2,
+    color: 0x7fb091,
+    glowColor: 0xcff5cf,
+    variantName: '翠玉金節竹',
+    variantColor: 0xb8d98b,
+    variantGlow: 0xffe89e,
+    tag: '清風竹影 · 可採收 8 次',
+    poem: '三節修長幾何青竹隨風輕叩，月羽梟與紙鶴皆愛停棲竹梢。'
+  },
+  {
+    id: 'sunflower',
+    name: '琥珀陽花',
+    emoji: '🌻',
+    cost: 52,
+    stageSeconds: 124,
+    maxHarvests: 11,
+    dewYield: 10,
+    dewInterval: 116,
+    stageBonusMax: 2,
+    color: 0xf2c66d,
+    glowColor: 0xffe699,
+    variantName: '日冕星輪花',
+    variantColor: 0xffd29e,
+    variantGlow: 0xfff5c9,
+    tag: '逐光暖盤 · 可採收 11 次',
+    poem: '層疊琥珀花瓣向光微傾，在暖陽氣候下宛如掌心小太陽。'
+  },
+  {
+    id: 'prism_tree',
+    name: '幻晶櫻木',
+    emoji: '🌸',
+    secret: true,
+    cost: 110,
+    maxPerIsland: 2,
+    stageSeconds: 180,
+    maxHarvests: 16,
+    dewYield: 18,
+    dewInterval: 160,
+    stageBonusMax: 3,
+    recycleEssenceFull: 2,
+    color: 0xf5c9d6,
+    glowColor: 0xffe5b8,
+    variantName: '星霜琉璃櫻',
+    variantColor: 0xd9e8ff,
+    variantGlow: 0xffc9e8,
+    tag: '隱藏 · 限2 · 可採收 16 次',
+    secretHint: '當合併 6 座以上浮島，且圖鑑已收錄任 1 種植物「隱藏變異版」時領悟。',
+    poem: '淡粉晶透櫻木冠上懸浮著光瓣星環，唯有繁盛大浮島方能孕育。'
   }
 ];
 
@@ -370,6 +428,98 @@ export const DECORATIONS = [
     secretHint: '當 4 座以上浮島重現光芒，且任一訪客親密度達 Lv.2 時解鎖。',
     effectShort: '本島成長 +15% 且露珠收益 +15%，並可引來隱藏訪客雲境星龍',
     poem: '三層金銀星環繞著中心微光緩緩自轉，能調和雲海光譜與星辰韻律。'
+  },
+  {
+    id: 'fountain',
+    name: '靜謐光泉',
+    emoji: '⛲',
+    cost: 55,
+    maxPerIsland: 2,
+    durabilityHours: 10,
+    durabilitySeconds: 10 * 3600,
+    tag: '限2 · 耐久10小時 · 凝露+18%',
+    effectShort: '凝露加速 +18%、10% 護花不扣次，並吸引琉璃錦鯉',
+    poem: '三層莫蘭迪石盤流淌著星光清泉，水波微漾間滋養整片花園。'
+  },
+  {
+    id: 'pagoda',
+    name: '雲海小亭',
+    emoji: '🏯',
+    cost: 85,
+    maxPerIsland: 2,
+    durabilityHours: 12,
+    durabilitySeconds: 12 * 3600,
+    tag: '限2 · 耐久12小時 · 上限+2',
+    effectShort: '植栽上限 +2、小物上限 +1、訪客互動冷卻額外 -15%',
+    poem: '四柱飛簷小亭懸著一盞暖燈，是俯瞰九宮雲海最愜意的歇腳處。'
+  },
+  {
+    id: 'sundial',
+    name: '永恆星晷',
+    emoji: '🧭',
+    secret: true,
+    cost: 155,
+    maxPerIsland: 1,
+    durabilityHours: 20,
+    durabilitySeconds: 20 * 3600,
+    tag: '隱藏 · 限1 · 耐久20小時',
+    secretHint: '當 9 座浮島完成正方形合體，或有 2 位以上訪客親密度達 Lv.3 時解鎖。',
+    effectShort: '植物隱藏變異率 +4%、成長 +20%、露珠收益 +20%，並引來晨曦光鸞',
+    poem: '金銅日晷與懸浮星環指針記錄著雲海四季，為大浮島凝聚奇蹟光芒。'
+  }
+];
+
+// 山岳與河流地形造景規劃（高資源消耗，永久塑造專屬大浮島山水地貌並提供全島永久加成）
+export const TERRAINS = [
+  {
+    id: 'hill',
+    name: '疊翠小山',
+    emoji: '⛰️',
+    lumenCost: 120,
+    essenceCost: 3,
+    target: 'land',
+    tag: '✦120 🌿3 · 永久露珠+3%',
+    desc: '耗費大量資源將草地隆起為莫蘭迪幾何層峰（每座永久全島露珠 +3%，山岳加成上限 +30%）'
+  },
+  {
+    id: 'peak',
+    name: '雲海靈峰',
+    emoji: '🏔️',
+    lumenCost: 260,
+    essenceCost: 6,
+    target: 'land',
+    tag: '✦260 🌿6 · 露珠+5% 上限+1',
+    desc: '雙峰雪頂靈山與浮雲光環（每座永久露珠 +5%、植栽上限 +1，極致奢華山水主景）'
+  },
+  {
+    id: 'river',
+    name: '靜瀾河流',
+    emoji: '🌊',
+    lumenCost: 95,
+    essenceCost: 2,
+    target: 'land',
+    tag: '✦95 🌿2 · 凝露+4% 招錦鯉',
+    desc: '開鑿清澈反光河流並與相鄰水格自動連通（每格永久凝露 +4%，並能吸引琉璃錦鯉！）'
+  },
+  {
+    id: 'bridge',
+    name: '雅致木橋',
+    emoji: '🌉',
+    lumenCost: 110,
+    essenceCost: 2,
+    target: 'water',
+    tag: '✦110 🌿2 · 架設於河面',
+    desc: '點擊河流格即可架設莫蘭迪拱橋，讓小旅人悠閒漫步跨越河面！'
+  },
+  {
+    id: 'clear_terrain',
+    name: '復原草地',
+    emoji: '🌱',
+    lumenCost: 20,
+    essenceCost: 0,
+    target: 'edited',
+    tag: '✦20 · 整地復原',
+    desc: '將已造景的山岳、靈峰、河流或木橋重新整平回可種植草地（不退還原造景資源）'
   }
 ];
 
@@ -487,6 +637,60 @@ export const OUTFITS = [
     scarf: 0xd48b5c,
     lantern: 0xffe07d,
     desc: '傳說級的晨金禮袍，唯有備受雲海訪客喜愛的旅人方能收藏。'
+  },
+  {
+    id: 'bamboo_robe',
+    name: '竹煙行者斗篷',
+    emoji: '🎋',
+    cloak: 0xd4e6d8,
+    hat: 0x6f967d,
+    scarf: 0xd9c28a,
+    lantern: 0xbef5c8,
+    desc: '以青竹煙嵐織成的輕盈斗篷，配戴溫潤竹笠與翡翠提燈。'
+  },
+  {
+    id: 'coral_cloak',
+    name: '珊瑚潮汐披風',
+    emoji: '🪸',
+    cloak: 0xf5cfc5,
+    hat: 0xd47d6c,
+    scarf: 0xfff0d9,
+    lantern: 0xffb38a,
+    desc: '帶著珊瑚月海氣息的柔橘披風，散發暖洋洋的潮汐餘暉。'
+  },
+  {
+    id: 'aurora_prism',
+    name: '極光幻鏡禮服',
+    emoji: '🌈',
+    cloak: 0xd9ccfa,
+    hat: 0x89a8e6,
+    scarf: 0xa6f2e8,
+    lantern: 0xc299ff,
+    desc: '折射極光紫與月藍的幻彩星袍，在星夜浮島上閃耀微光。'
+  },
+  {
+    id: 'cloud_monarch',
+    name: '雲海星冠禮袍',
+    emoji: '🌟',
+    secret: true,
+    cloak: 0xfaf7f2,
+    hat: 0xf2c96b,
+    scarf: 0x99d6ff,
+    lantern: 0xffe896,
+    secretHint: '隱藏限定：須有訪客親密度達 Lv.3 以上，互動或送禮時極低機率獲贈！',
+    desc: '【隱藏秘藏】純白鑲金的雲海星冠盛裝，象徵九宮浮島的守護旅人。'
+  },
+  {
+    id: 'phoenix_mantle',
+    name: '晨曦光鸞羽衣',
+    emoji: '🔥',
+    secret: true,
+    cloak: 0xf09375,
+    hat: 0xf7d07a,
+    scarf: 0xffeef2,
+    lantern: 0xffc866,
+    secretHint: '隱藏限定：須合併 6 座以上浮島（或與隱藏訪客互動）時極低機率獲贈！',
+    desc: '【隱藏秘藏】緋金流火織就的光鸞羽衣，走過之處宛如朝霞初綻。'
   }
 ];
 
@@ -604,6 +808,55 @@ export const VISITORS = [
     tag: '隱藏 · 喜：星塵·雷雨·薄霧',
     hint: '唯有在暮色／星夜裡，綻放隱藏植栽「月魄晶蓮」或啟動「穹光渾天儀」之島方能遇見。',
     poem: '月銀與極光交織的幾何游龍，穿梭雲海之間，為久候的旅人延長星辰祝福。'
+  },
+  {
+    id: 'owl',
+    name: '月羽梟',
+    emoji: '🦉',
+    favoriteWeathers: ['mist', 'snow'],
+    giftLumen: 6,
+    essenceChance: 0.36,
+    upkeepCost: 2,
+    blessingName: '靜夜守望',
+    bondSkillName: '守望護物',
+    bondTiers: [0, 0.1, 0.2, 0.3],
+    bondDesc: '親密被動：全島小物耐久損耗減緩 -10% / -20% / -30%',
+    tag: '喜：薄霧·靜雪',
+    hint: '擺放「雲海小亭」或種植「雲竹」後，會安靜飛來高處守望。',
+    poem: '圓潤雪白的幾何貓頭鷹，總愛在薄霧裡眨著琥珀大眼守護每一盞暖燈。'
+  },
+  {
+    id: 'koi',
+    name: '琉璃錦鯉',
+    emoji: '🐟',
+    favoriteWeathers: ['rain', 'storm'],
+    giftLumen: 7,
+    essenceChance: 0.42,
+    upkeepCost: 2,
+    blessingName: '曲水流觴',
+    bondSkillName: '河韻豐澤',
+    bondTiers: [0, 0.05, 0.1, 0.15],
+    bondDesc: '親密被動：水景與造景河流額外為全島露珠收益 +5% / +10% / +15%',
+    tag: '喜：細雨·雷雨',
+    hint: '開鑿「🌊 靜瀾河流」或擺放「⛲ 靜謐光泉」時，會乘著水光悠遊而來。',
+    poem: '紅白金鱗的浮空光鯉，喜歡沿著你親手規劃的曲折河道輕輕擺尾。'
+  },
+  {
+    id: 'phoenix',
+    name: '晨曦光鸞',
+    emoji: '🦚',
+    secret: true,
+    favoriteWeathers: ['sunbeam', 'stardust'],
+    giftLumen: 14,
+    essenceChance: 0.72,
+    upkeepCost: 4,
+    blessingName: '朝霞奇蹟',
+    bondSkillName: '靈光變異',
+    bondTiers: [0, 0.02, 0.04, 0.06],
+    bondDesc: '親密被動：全島植物隱藏變異版觸發機率額外 +2% / +4% / +6%',
+    tag: '隱藏 · 喜：暖陽·星塵',
+    hint: '合併 6 座以上浮島，且種植隱藏「幻晶櫻木」或擺放「永恆星晷」時降臨。',
+    poem: '金緋彩羽的雲海靈鳥，展翅時灑落朝霞星點，能喚醒萬物最稀有的變異光華。'
   }
 ];
 
@@ -631,6 +884,10 @@ export const TUTORIAL_STEPS = [
   {
     id: 'deco_tools',
     text: '【修護與收回小物】點「🔧 修護」或「🧹 收回」認識小物耐久保養與退還微光功能'
+  },
+  {
+    id: 'terraforming',
+    text: '【山河地形造景】點「⛰️ 造景」認識高耗資山岳、靈峰、河流與跨河木橋規劃（後期打造專屬山水！）'
   },
   {
     id: 'gift_visitor',
@@ -877,7 +1134,7 @@ export const ISLANDS = [
     name: '花影雲嶼',
     subtitle: '第 6 島 · 雙分光 × 三光譜大共鳴',
     unlockRequirement: 'aurora',
-    mergeOffset: { ox: 7, oz: 7 },
+    mergeOffset: { ox: 6, oz: 6 },
     awakenReward: 30,
     plantCap: 6,
     decoCap: 4,
@@ -913,8 +1170,137 @@ export const ISLANDS = [
       { id: 'b5_3', type: 'bud', x: 5, z: 1, requireColor: 'moon' }
     ],
     hintText: '運用雙分光水晶，同時喚醒金、紫、藍三苞。',
-    awakeText: '六座浮島全數甦醒，收集隱藏要素與全部旅人服裝吧！',
+    awakeText: '已併入九宮家園，解鎖第 7 島《竹霧溪嶼》！',
     awakePoem: '「金光、月色與極光在花影間重逢，所有的等待都開成了溫柔。」'
+  },
+  {
+    id: 'bamboo',
+    name: '竹霧溪嶼',
+    subtitle: '第 7 島 · 青竹月藍雙苞共鳴',
+    unlockRequirement: 'blossom',
+    mergeOffset: { ox: -6, oz: 6 },
+    awakenReward: 34,
+    plantCap: 7,
+    decoCap: 4,
+    gridSize: 7,
+    awakePalette: {
+      topA: 0x9ec2a8,
+      topB: 0x8db599,
+      side: 0xd9e0d5,
+      under: 0x92a898,
+      accent: 0xb9f2c8
+    },
+    sleepPalette: {
+      topA: 0xc4ccc7,
+      topB: 0xb8c2bc,
+      side: 0xd2d8d4,
+      under: 0xa1aba5
+    },
+    omittedTiles: ['0,0', '6,0', '0,6', '6,6'],
+    waterTiles: ['2,4', '2,5'],
+    pillars: [
+      { x: 3, z: 3, height: 1.5, style: 'obelisk' }
+    ],
+    optics: [
+      { id: 'src6', type: 'source', x: 1, z: 5, dir: 0, color: 'gold' },
+      { id: 'p6_1', type: 'prism', x: 1, z: 2, dir: 3, solutionDir: 1 },
+      { id: 'f6_m', type: 'filter', x: 3, z: 2, tintColor: 'moon', axis: 'x' },
+      { id: 's6_1', type: 'splitter', x: 5, z: 2, dir: 1, solutionDir: 0 },
+      { id: 'b6_1', type: 'bud', x: 5, z: 1, requireColor: 'moon' },
+      { id: 'p6_2', type: 'prism', x: 5, z: 5, dir: 2, solutionDir: 3 },
+      { id: 'b6_2', type: 'bud', x: 3, z: 5, requireColor: 'moon' }
+    ],
+    hintText: '穿過月光藍門後分光，同時點亮南北兩朵月苞。',
+    awakeText: '已併入西南角！解鎖第 8 島《珊瑚月嶼》。',
+    awakePoem: '「清溪穿過翠竹微霧，連風聲都變得清澈而悠長。」'
+  },
+  {
+    id: 'coral',
+    name: '珊瑚月嶼',
+    subtitle: '第 8 島 · 珊瑚雙翼與極光弧門',
+    unlockRequirement: 'bamboo',
+    mergeOffset: { ox: -6, oz: -6 },
+    awakenReward: 38,
+    plantCap: 7,
+    decoCap: 5,
+    gridSize: 7,
+    awakePalette: {
+      topA: 0xe6b8ad,
+      topB: 0xdca79b,
+      side: 0xf0ddd5,
+      under: 0xb8968f,
+      accent: 0xffc7b5
+    },
+    sleepPalette: {
+      topA: 0xcfc7c5,
+      topB: 0xc3bab8,
+      side: 0xdcd4d2,
+      under: 0xaca3a1
+    },
+    omittedTiles: ['0,0', '6,0', '0,6', '6,6'],
+    waterTiles: ['4,2', '4,3'],
+    pillars: [
+      { x: 3, z: 3, height: 1.5, style: 'arch' }
+    ],
+    optics: [
+      { id: 'src7', type: 'source', x: 3, z: 5, dir: 0, color: 'gold' },
+      { id: 's7_1', type: 'splitter', x: 3, z: 4, dir: 0, solutionDir: 1 },
+      { id: 'p7_1', type: 'prism', x: 1, z: 4, dir: 2, solutionDir: 0 },
+      { id: 'f7_a', type: 'filter', x: 1, z: 3, tintColor: 'aurora' },
+      { id: 'p7_2', type: 'prism', x: 1, z: 1, dir: 3, solutionDir: 1 },
+      { id: 'b7_1', type: 'bud', x: 3, z: 1, requireColor: 'aurora' },
+      { id: 'p7_3', type: 'prism', x: 5, z: 4, dir: 1, solutionDir: 0 },
+      { id: 'b7_2', type: 'bud', x: 5, z: 1, requireColor: 'gold' }
+    ],
+    hintText: '左右分流：西翼穿過極光紫門，東翼直照金苞。',
+    awakeText: '已併入西北角！最終拼圖《穹頂星嶼》已解鎖。',
+    awakePoem: '「暖粉珊瑚映著星潮，為九宮雲海添上一抹潮汐柔光。」'
+  },
+  {
+    id: 'celestia',
+    name: '穹頂星嶼',
+    subtitle: '第 9 島 · 九宮方洲壓軸三光譜',
+    unlockRequirement: 'coral',
+    mergeOffset: { ox: 6, oz: -6 },
+    awakenReward: 48,
+    plantCap: 8,
+    decoCap: 5,
+    gridSize: 7,
+    awakePalette: {
+      topA: 0xb7bad6,
+      topB: 0xa6aac9,
+      side: 0xe2e4f0,
+      under: 0x898da8,
+      accent: 0xffe49e
+    },
+    sleepPalette: {
+      topA: 0xc5c6d1,
+      topB: 0xb8bac7,
+      side: 0xd5d6e0,
+      under: 0x9b9da8
+    },
+    omittedTiles: ['0,0', '6,0', '0,6', '6,6'],
+    waterTiles: ['1,1', '1,5'],
+    pillars: [
+      { x: 3, z: 3, height: 1.65, style: 'obelisk' }
+    ],
+    optics: [
+      { id: 'src8', type: 'source', x: 1, z: 3, dir: 1, color: 'gold' },
+      { id: 's8_1', type: 'splitter', x: 2, z: 3, dir: 1, solutionDir: 0 },
+      { id: 'p8_1', type: 'prism', x: 2, z: 1, dir: 3, solutionDir: 1 },
+      { id: 'f8_a', type: 'filter', x: 3, z: 1, tintColor: 'aurora', axis: 'x' },
+      { id: 'b8_1', type: 'bud', x: 5, z: 1, requireColor: 'aurora' },
+      { id: 'p8_2', type: 'prism', x: 2, z: 5, dir: 2, solutionDir: 1 },
+      { id: 'p8_3', type: 'prism', x: 4, z: 5, dir: 2, solutionDir: 0 },
+      { id: 's8_2', type: 'splitter', x: 4, z: 4, dir: 0, solutionDir: 1 },
+      { id: 'b8_2', type: 'bud', x: 3, z: 4, requireColor: 'gold' },
+      { id: 'p8_4', type: 'prism', x: 5, z: 4, dir: 1, solutionDir: 0 },
+      { id: 'f8_m', type: 'filter', x: 5, z: 3, tintColor: 'moon' },
+      { id: 'b8_3', type: 'bud', x: 5, z: 2, requireColor: 'moon' }
+    ],
+    hintText: '巧用雙分光，同時點亮紫、金、藍三朵花苞完成九宮正方形！',
+    awakeText: '🎉 九座浮島合體成完美正方形《光嶼九宮聖洲》！盡情規劃你的山水家園吧！',
+    awakePoem: '「九座星嶼於雲海歸一成方，山岳與長河皆隨旅人的心意生長。」'
   }
 ];
 

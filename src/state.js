@@ -1,7 +1,7 @@
-// 《光嶼微瀾》v2.4 遊戲狀態引擎：
-// 採收次數植物壽命、小時制小物耐久、8 氣候正負效果、隨機 2~3 位訪客輪替、多日回歸防卡死與低機率神祕換裝禮盒
+// 《光嶼微瀾》v4.0 遊戲狀態引擎：
+// 9 島九宮正方形合體擴容、山岳河流高耗資造景規劃、8 種植栽(全含隱藏變異)、9 件小物、10 位訪客與 11 套服裝
 
-import { ISLANDS, PLANTS, DECORATIONS, GIFTS, BOND_LEVELS, OUTFITS, VISITORS, WEATHERS, TUTORIAL_STEPS } from './data.js';
+import { ISLANDS, PLANTS, DECORATIONS, TERRAINS, GIFTS, BOND_LEVELS, OUTFITS, VISITORS, WEATHERS, TUTORIAL_STEPS } from './data.js';
 
 const SAVE_KEY = 'lumen_isles_save_v1';
 export const UPKEEP_INTERVAL_MS = 35000;
@@ -47,6 +47,7 @@ export class GameState {
     this.blessingLabel = '';
     this.tutorialStep = 0;
     this.tutorialDone = false;
+    this.terrainEdits = {}; // "gx,gz" -> 'hill' | 'peak' | 'river' | 'bridge'
     this.islands = {};
     this.lastActiveAt = Date.now();
     this.lastTickAt = Date.now();
@@ -115,6 +116,9 @@ export class GameState {
         this.tutorialStep = Math.min(saved.tutorialStep, TUTORIAL_STEPS.length - 1);
       }
       if (typeof saved.tutorialDone === 'boolean') this.tutorialDone = saved.tutorialDone;
+      if (saved.terrainEdits && typeof saved.terrainEdits === 'object') {
+        this.terrainEdits = { ...saved.terrainEdits };
+      }
 
       if (saved.islands) {
         for (const def of ISLANDS) {
@@ -237,6 +241,7 @@ export class GameState {
           visitorBondExp: this.visitorBondExp,
           tutorialStep: this.tutorialStep,
           tutorialDone: this.tutorialDone,
+          terrainEdits: this.terrainEdits,
           islands: this.islands,
           lastActiveAt: this.lastActiveAt
         })
@@ -260,10 +265,17 @@ export class GameState {
   }
 
   _rollMysteryOutfit(baseChance, visitorId) {
-    const locked = OUTFITS.filter((o) => !this.unlockedOutfits.includes(o.id));
+    const awakenedCount = this.getAwakenedIslandCount();
+    const vDef = VISITORS.find((v) => v.id === visitorId);
+    const hasLv3 = this.hasAnyVisitorAtLevel(3);
+    const locked = OUTFITS.filter((o) => {
+      if (this.unlockedOutfits.includes(o.id)) return false;
+      if (o.id === 'cloud_monarch' && !hasLv3) return false;
+      if (o.id === 'phoenix_mantle' && awakenedCount < 6 && !vDef?.secret) return false;
+      return true;
+    });
     if (locked.length === 0) return null;
 
-    const vDef = VISITORS.find((v) => v.id === visitorId);
     const favBonus = vDef && vDef.favoriteWeathers?.includes(this.weather) ? 0.025 : 0;
     const bond = this.getVisitorBondInfo(visitorId);
     const bondBonus = (bond.level - 1) * 0.015;
@@ -292,6 +304,10 @@ export class GameState {
     return VISITORS.some((v) => this.getVisitorBondInfo(v.id).level >= minLevel);
   }
 
+  countVisitorsAtLevel(minLevel) {
+    return VISITORS.filter((v) => this.getVisitorBondInfo(v.id).level >= minLevel).length;
+  }
+
   checkSecretUnlocks(trigger = '') {
     const newly = [];
 
@@ -306,12 +322,29 @@ export class GameState {
     }
 
     if (
+      !this.isSecretUnlocked('prism_tree') &&
+      this.getAwakenedIslandCount() >= 6 &&
+      this.discoveredPlantVariants.length >= 1
+    ) {
+      this.unlockedSecrets.push('prism_tree');
+      newly.push({ kind: 'plant', item: PLANTS.find((p) => p.id === 'prism_tree') });
+    }
+
+    if (
       !this.isSecretUnlocked('orrery') &&
       this.getAwakenedIslandCount() >= 4 &&
       this.hasAnyVisitorAtLevel(2)
     ) {
       this.unlockedSecrets.push('orrery');
       newly.push({ kind: 'deco', item: DECORATIONS.find((d) => d.id === 'orrery') });
+    }
+
+    if (
+      !this.isSecretUnlocked('sundial') &&
+      (this.getAwakenedIslandCount() >= 9 || this.countVisitorsAtLevel(3) >= 2)
+    ) {
+      this.unlockedSecrets.push('sundial');
+      newly.push({ kind: 'deco', item: DECORATIONS.find((d) => d.id === 'sundial') });
     }
 
     if (newly.length > 0) this.save();
@@ -401,6 +434,16 @@ export class GameState {
     }
     if ((plantIds.has('moonveil') || decoIds.has('orrery')) && (this.mood === 'dusk' || this.mood === 'night')) {
       active.push('stardragon');
+    }
+    if (decoIds.has('pagoda') || plantIds.has('bamboo_sprout') || (this.mood === 'night' && decoEntries.length >= 2)) {
+      active.push('owl');
+    }
+    const hasRiverTerrain = Object.values(this.terrainEdits || {}).some((t) => t === 'river' || t === 'bridge');
+    if (decoIds.has('fountain') || hasRiverTerrain || (plantIds.has('lotus') && this.weather === 'rain')) {
+      active.push('koi');
+    }
+    if (this.getAwakenedIslandCount() >= 6 && (plantIds.has('prism_tree') || decoIds.has('sundial'))) {
+      active.push('phoenix');
     }
     return active;
   }
@@ -517,6 +560,20 @@ export class GameState {
     return `約 ${Math.max(1, Math.ceil(cur / 60))} 分`;
   }
 
+  getTerrainStats() {
+    let hills = 0;
+    let peaks = 0;
+    let rivers = 0;
+    let bridges = 0;
+    for (const kind of Object.values(this.terrainEdits || {})) {
+      if (kind === 'hill') hills++;
+      else if (kind === 'peak') peaks++;
+      else if (kind === 'river') rivers++;
+      else if (kind === 'bridge') bridges++;
+    }
+    return { hills, peaks, rivers, bridges, totalWaterways: rivers + bridges };
+  }
+
   getIslandBonuses(islandId = this.currentIslandId, now = Date.now()) {
     const lanterns = this.getActiveDecoCountByType(islandId, 'lantern');
     const benches = this.getActiveDecoCountByType(islandId, 'bench');
@@ -524,6 +581,13 @@ export class GameState {
     const cairns = this.getActiveDecoCountByType(islandId, 'cairn');
     const tents = this.getActiveDecoCountByType(islandId, 'tent');
     const orreries = this.getActiveDecoCountByType(islandId, 'orrery');
+    const fountains = this.getActiveDecoCountByType(islandId, 'fountain');
+    const pagodas = this.getActiveDecoCountByType(islandId, 'pagoda');
+    const sundials = this.getActiveDecoCountByType(islandId, 'sundial');
+
+    const tStats = this.isMergedSanctuary(islandId)
+      ? this.getTerrainStats()
+      : { hills: 0, peaks: 0, rivers: 0, bridges: 0, totalWaterways: 0 };
 
     const w = WEATHERS[this.weather] || WEATHERS.clear;
     const isNightOrDusk = this.mood === 'dusk' || this.mood === 'night';
@@ -539,27 +603,44 @@ export class GameState {
     const foxInfo = activeVisitors.includes('fox') ? this.getVisitorBondInfo('fox') : null;
     const foxGiftBonus = foxInfo ? foxInfo.skillValue : 0;
     const foxEssenceBonus = foxInfo ? [0, 0.1, 0.2, 0.35][foxInfo.level - 1] || 0 : 0;
+    const owlWearReduce = activeVisitors.includes('owl') ? this.getVisitorBondInfo('owl').skillValue : 0;
+    const koiWaterBonus =
+      activeVisitors.includes('koi') && (tStats.totalWaterways > 0 || fountains > 0)
+        ? this.getVisitorBondInfo('koi').skillValue
+        : 0;
+    const phoenixVariantBonus = activeVisitors.includes('phoenix') ? this.getVisitorBondInfo('phoenix').skillValue : 0;
 
     const whaleInfo = this.getVisitorBondInfo('whale');
     const whaleGlobalBonus = this.discoveredVisitors.includes('whale') ? whaleInfo.skillValue : 0;
 
+    const mountainYieldBonus = Math.min(0.45, tStats.hills * 0.03 + tStats.peaks * 0.05);
+    const riverDewBonus = Math.min(0.4, tStats.totalWaterways * 0.04);
+
     const rawGrowth =
       w.growthMult +
-      lanterns * 0.2 +
+      Math.min(0.6, lanterns * 0.2) +
       (lanterns > 0 && isNightOrDusk ? 0.1 : 0) +
       orreries * 0.15 +
+      sundials * 0.2 +
       (blessed ? 0.2 : 0) +
       craneBonus;
 
     const rawYield =
       w.yieldMult +
-      chimes * 0.15 +
+      Math.min(0.45, chimes * 0.15) +
       orreries * 0.15 +
+      sundials * 0.2 +
+      mountainYieldBonus +
+      koiWaterBonus +
       (blessed ? 0.25 : 0) +
       deerBonus +
       whaleGlobalBonus;
 
-    const rawDewSpeed = (w.dewSpeedMult || 1.0) + jellyBonus;
+    const rawDewSpeed =
+      (w.dewSpeedMult || 1.0) + Math.min(0.36, fountains * 0.18) + riverDewBonus + jellyBonus;
+
+    let cdSec = benches > 0 ? 5040 : 7200;
+    if (pagodas > 0) cdSec = Math.round(cdSec * 0.85);
 
     return {
       lanterns,
@@ -568,16 +649,21 @@ export class GameState {
       cairns,
       tents,
       orreries,
-      growthMult: Math.max(0.55, Math.min(2.2, rawGrowth)),
-      yieldMult: Math.max(0.75, Math.min(2.1, rawYield)),
-      dewSpeedMult: Math.max(0.75, Math.min(1.75, rawDewSpeed)),
-      wearMult: w.wearMult || 1.0,
-      saveHarvestChance: w.saveHarvestChance || 0,
+      fountains,
+      pagodas,
+      sundials,
+      growthMult: Math.max(0.55, Math.min(2.6, rawGrowth)),
+      yieldMult: Math.max(0.75, Math.min(2.6, rawYield)),
+      dewSpeedMult: Math.max(0.75, Math.min(2.2, rawDewSpeed)),
+      wearMult: Math.max(0.35, (w.wearMult || 1.0) * (1 - owlWearReduce)),
+      saveHarvestChance: Math.min(0.5, (w.saveHarvestChance || 0) + (fountains > 0 ? 0.1 : 0)),
+      variantBonus: (orreries > 0 ? 0.02 : 0) + (sundials > 0 ? 0.04 : 0) + phoenixVariantBonus,
       upkeepExtra: w.upkeepExtra || 0,
       recycleBonus: butterflyRecycleBonus,
       butterflySeedlingEssence,
-      extraPlantCap: cairns,
-      visitorCooldownSec: benches > 0 ? 5040 : 7200,
+      extraPlantCap: cairns + pagodas * 2 + tStats.peaks,
+      extraDecoCap: pagodas,
+      visitorCooldownSec: cdSec,
       visitorGiftBonus: (benches > 0 ? 1 : 0) + (tents > 0 ? 3 : 0) + foxGiftBonus + (w.giftBonus || 0),
       visitorEssenceBonus: (tents > 0 ? 0.22 : 0) + foxEssenceBonus
     };
@@ -630,8 +716,18 @@ export class GameState {
 
   getSanctuaryDisplayName() {
     const count = this.getMergedIslandDefs().length;
+    if (count >= ISLANDS.length) return `光嶼九宮聖洲 (${count}/${ISLANDS.length}方洲)`;
     if (count >= 2) return `光嶼家園 (${count}/${ISLANDS.length}島)`;
     return this.getIslandDef('starter').name;
+  }
+
+  getEffectiveDecoLimit(decoId, islandId = this.currentIslandId) {
+    const deco = DECORATIONS.find((d) => d.id === decoId);
+    if (!deco || !deco.maxPerIsland) return 99;
+    // 隱藏裝置維持珍貴限額；一般佈置小物隨合併浮島數量擴大單類上限，方便玩家自由配置整座大島！
+    if (deco.secret || !this.isMergedSanctuary(islandId)) return deco.maxPerIsland;
+    const mergedCount = Math.max(1, this.getMergedIslandDefs().length);
+    return deco.maxPerIsland * Math.ceil(mergedCount / 2);
   }
 
   getIslandCaps(islandId = this.currentIslandId) {
@@ -640,18 +736,19 @@ export class GameState {
     let basePlantCap = this.getIslandDef(islandId).plantCap || 5;
     let baseDecoCap = this.getIslandDef(islandId).decoCap || 3;
 
-    // 合併後的主浮島《光嶼家園》自動疊加所有已併入浮島的種植與佈置上限！
+    // 合併後的主浮島《光嶼家園》疊加各島容量，並依合併數額外贈與大洲規劃配額！
     if (this.isMergedSanctuary(islandId)) {
       const merged = this.getMergedIslandDefs();
-      basePlantCap = merged.reduce((sum, d) => sum + (d.plantCap || 4), 0);
-      baseDecoCap = merged.reduce((sum, d) => sum + (d.decoCap || 2), 0);
+      const extraRegions = Math.max(0, merged.length - 1);
+      basePlantCap = merged.reduce((sum, d) => sum + (d.plantCap || 4), 0) + extraRegions * 2;
+      baseDecoCap = merged.reduce((sum, d) => sum + (d.decoCap || 2), 0) + extraRegions * 1;
     }
 
     return {
       plantCount: Object.keys(ist.plants || {}).length,
-      plantCap: basePlantCap + bonuses.extraPlantCap,
+      plantCap: basePlantCap + (bonuses.extraPlantCap || 0),
       decoCount: Object.keys(ist.decorations || {}).length,
-      decoCap: baseDecoCap
+      decoCap: baseDecoCap + (bonuses.extraDecoCap || 0)
     };
   }
 
@@ -838,6 +935,9 @@ export class GameState {
       return { ok: false, reason: '尚未解鎖此隱藏植栽！' };
     }
     if (!ist.awakened) return { ok: false, reason: '請先喚醒這座浮島！' };
+    if (this.isMergedSanctuary(islandId) && this.terrainEdits[key]) {
+      return { ok: false, reason: '這塊地已規劃為山河造景，無法直接播種。' };
+    }
     if (ist.plants[key]) return { ok: false, reason: '這塊草地已有植栽。' };
     if (ist.decorations[key]) return { ok: false, reason: '這塊地塊已擺放小物。' };
 
@@ -871,11 +971,11 @@ export class GameState {
     if (check.pricing.usedEssence) {
       this.essence = Math.max(0, this.essence - 1);
     }
-    // 低機率（基礎 6%，星塵氣候 +2%、渾天儀 +2%，上限 10%）觸發該植物的隱藏異色變種！
+    // 低機率（基礎 6%，星塵氣候 +2%、渾天儀/星晷/晨曦光鸞加成，上限 18%）觸發該植物的隱藏異色變種！
     const bonuses = this.getIslandBonuses(islandId);
     const variantChance = Math.min(
-      0.1,
-      0.06 + (this.weather === 'stardust' ? 0.02 : 0) + (bonuses.orreries > 0 ? 0.02 : 0)
+      0.18,
+      0.06 + (this.weather === 'stardust' ? 0.02 : 0) + (bonuses.variantBonus || 0)
     );
     const isVariant = Math.random() < variantChance;
 
@@ -970,6 +1070,9 @@ export class GameState {
       return { ok: false, reason: '尚未解鎖此隱藏裝置！' };
     }
     if (!ist.awakened) return { ok: false, reason: '請先喚醒這座浮島！' };
+    if (this.isMergedSanctuary(islandId) && this.terrainEdits[key]) {
+      return { ok: false, reason: '這塊地已規劃為山河造景，無法直接擺放小物。' };
+    }
     if (ist.plants[key]) return { ok: false, reason: '這塊草地已種著植栽。' };
     if (ist.decorations[key]) return { ok: false, reason: '這塊地塊已有小物。' };
 
@@ -979,8 +1082,9 @@ export class GameState {
     }
 
     const sameCount = this.getDecoCountByType(islandId, decoId);
-    if (deco.maxPerIsland && sameCount >= deco.maxPerIsland) {
-      return { ok: false, reason: `${deco.name}每座浮島限擺 ${deco.maxPerIsland} 件` };
+    const effLimit = this.getEffectiveDecoLimit(decoId, islandId);
+    if (deco.maxPerIsland && sameCount >= effLimit) {
+      return { ok: false, reason: `${deco.name}目前限擺 ${effLimit} 件（合併更多浮島可擴充上限！）` };
     }
 
     if (this.lumen < deco.cost) {
@@ -1001,6 +1105,63 @@ export class GameState {
     };
     this.save();
     return { ok: true, deco: check.deco };
+  }
+
+  // ==================== 山岳與河流高耗資地形規劃 ====================
+
+  applyTerrainAt(islandId, key, terrainId, tileInfo = {}) {
+    const tDef = TERRAINS.find((t) => t.id === terrainId);
+    if (!tDef) return { ok: false, reason: '無效的地形造景' };
+    if (!this.isMergedSanctuary(islandId)) {
+      return { ok: false, reason: '請回到已甦醒的《光嶼家園》再規劃山岳與河流！' };
+    }
+    const ist = this.islands[islandId];
+    if (tileInfo.hasPillar || key === '3,3') {
+      return { ok: false, reason: '中央發光石柱不可改建。' };
+    }
+    if (ist.plants[key] || ist.decorations[key]) {
+      return { ok: false, reason: '請先採集或收回該格的植栽／小物，再進行山河施工。' };
+    }
+
+    const existingEdit = this.terrainEdits[key] || null;
+    const isWaterTile = Boolean(tileInfo.isNaturalWater || existingEdit === 'river');
+
+    if (terrainId === 'clear_terrain') {
+      if (!existingEdit) {
+        return { ok: false, reason: '這塊地原本就是自然地形，無須復原。' };
+      }
+    } else if (terrainId === 'bridge') {
+      if (!isWaterTile || existingEdit === 'bridge') {
+        return { ok: false, reason: '雅致木橋必須架設在「🌊 河流」或水面格上！' };
+      }
+    } else {
+      if (tileInfo.isNaturalWater || existingEdit) {
+        return { ok: false, reason: '這塊地已有山河造景或水景，請先用「🌱 復原草地」整地。' };
+      }
+    }
+
+    if (this.lumen < tDef.lumenCost) {
+      return {
+        ok: false,
+        reason: `微光不足（${tDef.name}需 ✦${tDef.lumenCost} 微光${tDef.essenceCost ? ` ＋ 🌿${tDef.essenceCost} 精華` : ''}）`
+      };
+    }
+    if (this.essence < tDef.essenceCost) {
+      return {
+        ok: false,
+        reason: `植萃精華不足（${tDef.name}需 🌿${tDef.essenceCost} 精華，採收滿次數或採集植栽可獲得）`
+      };
+    }
+
+    this.lumen -= tDef.lumenCost;
+    this.essence -= tDef.essenceCost;
+    if (terrainId === 'clear_terrain') {
+      delete this.terrainEdits[key];
+    } else {
+      this.terrainEdits[key] = terrainId;
+    }
+    this.save();
+    return { ok: true, terrain: tDef, newKind: this.terrainEdits[key] || null };
   }
 
   getRepairCost(entry) {

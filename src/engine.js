@@ -40,6 +40,7 @@ export class LumenEngine {
     this.beamsGroup = new THREE.Group();
     this.plantsGroup = new THREE.Group();
     this.decorationsGroup = new THREE.Group();
+    this.terrainFxGroup = new THREE.Group();
     this.visitorsGroup = new THREE.Group();
     this.fxGroup = new THREE.Group();
     this.cloudsGroup = new THREE.Group();
@@ -51,6 +52,7 @@ export class LumenEngine {
     this.worldRoot.add(this.islandGroup);
     this.islandGroup.add(this.opticsGroup);
     this.islandGroup.add(this.beamsGroup);
+    this.islandGroup.add(this.terrainFxGroup);
     this.islandGroup.add(this.plantsGroup);
     this.islandGroup.add(this.decorationsGroup);
     this.islandGroup.add(this.visitorsGroup);
@@ -70,6 +72,7 @@ export class LumenEngine {
     this.pillarNodes = [];             // [{ group, trimMat, halo, crystal, light, baseHaloY, isMain, lit, phase }]
     this.plantMeshes = new Map();      // "x,z" -> { group, plantId, variant, stage, dewOrb, halo, variantHalo, phase }
     this.decoMeshes = new Map();       // "x,z" -> { group, decoId, phase, popScale, light?, chimePivot?, halo? }
+    this.terrainFxMeshes = new Map();  // "x,z" -> { group, kind, cloud?, halo?, phase }
     this.visitorNodes = new Map();     // visitorId -> { group, type, phase, ... }
     this.particles = [];               // 瞬間粒子效果
     this.ripples = [];                 // 喚醒光環波紋
@@ -406,9 +409,9 @@ export class LumenEngine {
     this.islandGroup.add(g);
   }
 
-  // ==================== 載入浮島（支援多島過關併入合體擴張） ====================
+  // ==================== 載入浮島（支援九宮正方形無縫合體與山河造景） ====================
 
-  loadIsland(islandDef, islandState, mergedDefs = null, highlightIslandId = null) {
+  loadIsland(islandDef, islandState, mergedDefs = null, highlightIslandId = null, terrainEdits = {}) {
     this.currentDef = islandDef;
     this.currentState = islandState;
     this.clearHintButterfly();
@@ -416,6 +419,7 @@ export class LumenEngine {
     // 清空既有幾何體
     this._clearGroup(this.opticsGroup);
     this._clearGroup(this.beamsGroup);
+    this._clearGroup(this.terrainFxGroup);
     this._clearGroup(this.plantsGroup);
     this._clearGroup(this.decorationsGroup);
     this._clearGroup(this.visitorsGroup);
@@ -433,6 +437,7 @@ export class LumenEngine {
     this.tileMeshes.clear();
     this.opticNodes.clear();
     this.pillarNodes = [];
+    this.terrainFxMeshes.clear();
     this.plantMeshes.clear();
     this.decoMeshes.clear();
     this.visitorNodes.clear();
@@ -440,6 +445,7 @@ export class LumenEngine {
     const isAwakened = Boolean(islandState.awakened);
     const isMergedMode = Boolean(isAwakened && Array.isArray(mergedDefs) && mergedDefs.length > 0);
     const sections = isMergedMode ? mergedDefs : [islandDef];
+    const activeEdits = isMergedMode ? terrainEdits || {} : {};
 
     const terrainGroup = new THREE.Group();
     terrainGroup.userData.isTerrain = true;
@@ -462,7 +468,9 @@ export class LumenEngine {
       const oz = isMergedMode ? sec.mergeOffset?.oz || 0 : 0;
       const secAwake = isMergedMode ? true : isAwakened;
 
-      const omitted = new Set(sec.omittedTiles || []);
+      // 合併模式下外圍子島填滿 7×7 四角，9 座島合體時拼成 19×19 工整無缺口大正方形！
+      const useOmitted = !isMergedMode || sec.id === 'starter';
+      const omitted = new Set(useOmitted ? sec.omittedTiles || [] : []);
       const waterSet = new Set(sec.waterTiles || []);
       const pillarMap = new Map();
       // 合併大浮島模式下，僅保留核心起點島的正中央主石柱發光，其餘併入島石柱化光騰出更大空間！
@@ -502,7 +510,9 @@ export class LumenEngine {
           if (worldPos.z < minWZ) minWZ = worldPos.z;
           if (worldPos.z > maxWZ) maxWZ = worldPos.z;
 
-          const isWater = waterSet.has(localKey);
+          const isNaturalWater = waterSet.has(localKey);
+          const editKind = activeEdits[gKey] || null;
+          const isWaterNow = isNaturalWater || editKind === 'river' || editKind === 'bridge';
           const hasPillar = pillarMap.has(localKey);
           const hasOptic = opticMap.has(localKey);
           const checker = (gx + gz) % 2 === 0;
@@ -510,47 +520,24 @@ export class LumenEngine {
           const sleepHex = checker ? sec.sleepPalette.topA : sec.sleepPalette.topB;
           const awakeHex = checker ? sec.awakePalette.topA : sec.awakePalette.topB;
 
-          if (isWater) {
-            const waterMat = new THREE.MeshStandardMaterial({
-              color: MOODS[this.currentMood].waterColor,
-              roughness: 0.25,
-              metalness: 0.08,
-              transparent: true,
-              opacity: 0.86,
-              flatShading: true
-            });
-            const waterMesh = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.24, 1.05), waterMat);
-            waterMesh.position.set(worldPos.x, -0.06, worldPos.z);
-            waterMesh.receiveShadow = true;
-            terrainGroup.add(waterMesh);
-
-            const rim = new THREE.Mesh(tileSubGeo, sideMat);
-            rim.position.set(worldPos.x, -0.34, worldPos.z);
-            terrainGroup.add(rim);
-
-            this.tileMeshes.set(gKey, {
-              mesh: waterMesh,
-              topMat: waterMat,
-              x: gx,
-              z: gz,
-              isWater: true,
-              walkable: false,
-              plantable: false
-            });
-            continue;
-          }
-
           const isFreshMerge = Boolean(highlightIslandId && sec.id === highlightIslandId);
           const topMat = new THREE.MeshStandardMaterial({
-            color: secAwake && !isFreshMerge ? awakeHex : sleepHex,
-            roughness: 0.84,
-            metalness: 0.02,
+            color: isWaterNow
+              ? MOODS[this.currentMood].waterColor
+              : secAwake && !isFreshMerge
+                ? awakeHex
+                : sleepHex,
+            roughness: isWaterNow ? 0.25 : 0.84,
+            metalness: isWaterNow ? 0.08 : 0.02,
+            transparent: isWaterNow,
+            opacity: isWaterNow ? 0.86 : 1.0,
             flatShading: true
           });
           const topMesh = new THREE.Mesh(tileTopGeo, topMat);
-          topMesh.position.set(worldPos.x, 0, worldPos.z);
+          topMesh.position.set(worldPos.x, isWaterNow ? -0.06 : 0, worldPos.z);
+          topMesh.scale.y = isWaterNow ? 0.67 : 1.0;
           topMesh.receiveShadow = true;
-          topMesh.castShadow = true;
+          topMesh.castShadow = !isWaterNow;
           topMesh.userData = { interactType: 'tile', key: gKey, x: gx, z: gz };
           terrainGroup.add(topMesh);
 
@@ -559,8 +546,9 @@ export class LumenEngine {
           subMesh.receiveShadow = true;
           terrainGroup.add(subMesh);
 
-          const plantable = !hasPillar && !hasOptic;
-          const walkable = !hasPillar && !hasOptic;
+          const blockedByTerrain = Boolean(editKind && editKind !== 'bridge');
+          const plantable = !isNaturalWater && !hasPillar && !hasOptic && !editKind;
+          const walkable = (!isNaturalWater && !hasPillar && !hasOptic && !blockedByTerrain) || editKind === 'bridge';
           if (walkable) walkableTiles.push(worldPos);
 
           const distFromCenter = Math.hypot(x - GRID_OFFSET, z - GRID_OFFSET);
@@ -569,13 +557,15 @@ export class LumenEngine {
             topMat,
             x: gx,
             z: gz,
-            isWater: false,
+            isWater: isWaterNow,
+            isNaturalWater,
+            terrainEdit: editKind,
             hasPillar,
             walkable,
             plantable,
             sleepColor: new THREE.Color(sleepHex),
             awakeColor: new THREE.Color(awakeHex),
-            awakenDelay: isFreshMerge ? distFromCenter * 0.12 : -1,
+            awakenDelay: isFreshMerge && !isWaterNow ? distFromCenter * 0.12 : -1,
             awakenProgress: secAwake && !isFreshMerge ? 1 : 0
           });
         }
@@ -672,6 +662,13 @@ export class LumenEngine {
       this.sunLight.shadow.camera.bottom = -shadowHalf;
       this.sunLight.shadow.camera.updateProjectionMatrix();
       this.sunLight.target.position.copy(this.worldCenter);
+    }
+
+    // 重建既有山河地形造景（疊翠小山、雲海靈峰、靜瀾河流、雅致木橋）
+    for (const [key, kind] of Object.entries(activeEdits)) {
+      if (this.tileMeshes.has(key)) {
+        this._buildTerrainEditMesh(key, kind, false);
+      }
     }
 
     // 重建既有植栽
@@ -1626,6 +1623,130 @@ export class LumenEngine {
         g.add(ringGroup);
         halo = ringGroup;
       }
+    } else if (entry.plantId === 'bamboo_sprout') {
+      // 🎋 雲竹（隱藏變異版：翠玉金節竹）
+      const s = 0.58 + stage * 0.22;
+      const stalkMat = new THREE.MeshStandardMaterial({
+        color: mainColor,
+        emissive: isVariant ? glowColor : 0x000000,
+        emissiveIntensity: isVariant ? 0.25 : 0,
+        roughness: isVariant ? 0.35 : 0.7,
+        flatShading: true
+      });
+      const leafMat = new THREE.MeshStandardMaterial({
+        color: isVariant ? glowColor : 0xa3d4a8,
+        emissive: glowColor,
+        emissiveIntensity: isVariant ? 0.45 : 0.12,
+        flatShading: true
+      });
+      const stalks = stage === 1 ? [[0, 0, 0.65]] : [[-0.12, 0.06, 0.95], [0.14, -0.06, 0.78], [0.02, -0.14, 0.58]];
+      for (const [sx, sz, hBase] of stalks) {
+        const h = hBase * s;
+        const cyl = new THREE.Mesh(new THREE.CylinderGeometry(0.042, 0.052, h, 5), stalkMat);
+        cyl.position.set(sx, h / 2, sz);
+        cyl.castShadow = true;
+        g.add(cyl);
+        if (stage >= 2) {
+          const leaf = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.24, 3), leafMat);
+          leaf.position.set(sx + 0.08, h - 0.04, sz);
+          leaf.rotation.z = -0.9;
+          g.add(leaf);
+        }
+      }
+      if (stage >= 2) {
+        const dew = new THREE.Mesh(
+          new THREE.OctahedronGeometry(0.07, 0),
+          new THREE.MeshStandardMaterial({ color: glowColor, emissive: glowColor, emissiveIntensity: 1.3 })
+        );
+        dew.position.y = 1.05 * s;
+        g.add(dew);
+        halo = dew;
+      }
+    } else if (entry.plantId === 'sunflower') {
+      // 🌻 琥珀陽花（隱藏變異版：日冕星輪花）
+      const s = 0.58 + stage * 0.22;
+      const stem = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.036, 0.05, 0.65 * s, 5),
+        new THREE.MeshStandardMaterial({ color: 0x7ca682, roughness: 0.78 })
+      );
+      stem.position.y = 0.32 * s;
+      stem.castShadow = true;
+      g.add(stem);
+
+      const headGroup = new THREE.Group();
+      headGroup.position.set(0, 0.68 * s, 0);
+      headGroup.rotation.x = 0.22;
+      const centerMat = new THREE.MeshStandardMaterial({
+        color: isVariant ? 0xffe49e : 0x7a563e,
+        emissive: isVariant ? glowColor : 0x5c3818,
+        emissiveIntensity: isVariant ? 1.15 : 0.15,
+        flatShading: true
+      });
+      const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.14 * s, 0.14 * s, 0.06, 8), centerMat);
+      disc.rotation.x = Math.PI / 2;
+      headGroup.add(disc);
+
+      const petalMat = new THREE.MeshStandardMaterial({
+        color: mainColor,
+        emissive: glowColor,
+        emissiveIntensity: isVariant ? 0.55 : stage >= 2 ? 0.25 : 0.08,
+        roughness: 0.42,
+        flatShading: true
+      });
+      const pCount = stage === 1 ? 6 : isVariant ? 12 : 10;
+      for (let i = 0; i < pCount; i++) {
+        const ang = (i / pCount) * Math.PI * 2;
+        const p = new THREE.Mesh(new THREE.ConeGeometry(0.065 * s, 0.22 * s, 3), petalMat);
+        p.position.set(Math.cos(ang) * 0.19 * s, Math.sin(ang) * 0.19 * s, 0);
+        p.rotation.z = ang - Math.PI / 2;
+        headGroup.add(p);
+      }
+      g.add(headGroup);
+      if (stage >= 2) halo = headGroup;
+    } else if (entry.plantId === 'prism_tree') {
+      // 🌸 隱藏植栽：幻晶櫻木（隱藏變異版：星霜琉璃櫻）
+      const s = 0.6 + stage * 0.22;
+      const trunk = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.055, 0.09, 0.56 * s, 6),
+        new THREE.MeshStandardMaterial({ color: isVariant ? 0xa9b3c4 : 0x8f746c, roughness: 0.85, flatShading: true })
+      );
+      trunk.position.y = 0.28 * s;
+      trunk.castShadow = true;
+      g.add(trunk);
+
+      const canopyMat = new THREE.MeshStandardMaterial({
+        color: mainColor,
+        emissive: glowColor,
+        emissiveIntensity: isVariant ? 0.48 : stage === 3 ? 0.3 : 0.14,
+        transparent: true,
+        opacity: 0.92,
+        roughness: 0.28,
+        flatShading: true
+      });
+      const puffs =
+        stage === 1
+          ? [[0, 0.58 * s, 0, 0.22 * s]]
+          : [
+              [0, 0.68 * s, 0, 0.28 * s],
+              [-0.19 * s, 0.56 * s, 0.11 * s, 0.2 * s],
+              [0.18 * s, 0.58 * s, -0.1 * s, 0.21 * s]
+            ];
+      for (const [cx, cy, cz, r] of puffs) {
+        const m = new THREE.Mesh(new THREE.IcosahedronGeometry(r, 1), canopyMat);
+        m.position.set(cx, cy, cz);
+        m.castShadow = true;
+        g.add(m);
+      }
+      if (stage >= 2) {
+        const ring = new THREE.Mesh(
+          new THREE.TorusGeometry(0.28 * s, 0.018, 6, 20),
+          new THREE.MeshBasicMaterial({ color: glowColor })
+        );
+        ring.rotation.x = Math.PI / 2.2;
+        ring.position.y = 0.94 * s;
+        g.add(ring);
+        halo = ring;
+      }
     }
 
     // 隱藏變異版專屬流光星環（所有階段皆清晰辨識為稀有限定變種！）
@@ -1724,6 +1845,186 @@ export class LumenEngine {
     }
     this.plantsGroup.remove(existing.group);
     this.plantMeshes.delete(key);
+  }
+
+  // ==================== 山岳、靈峰、河流、木橋 3D 造景系統 ====================
+
+  syncTerrainEdit(key, newKind, withEffect = true) {
+    const tile = this.tileMeshes.get(key);
+    if (!tile) return;
+
+    tile.terrainEdit = newKind || null;
+    const isWaterNow = Boolean(tile.isNaturalWater || newKind === 'river' || newKind === 'bridge');
+    tile.isWater = isWaterNow;
+    tile.plantable = !tile.isNaturalWater && !tile.hasPillar && !newKind;
+    tile.walkable = (!tile.isNaturalWater && !tile.hasPillar && (!newKind || newKind === 'bridge')) || newKind === 'bridge';
+
+    if (isWaterNow) {
+      tile.topMat.color.setHex(MOODS[this.currentMood].waterColor);
+      tile.topMat.roughness = 0.25;
+      tile.topMat.metalness = 0.08;
+      tile.topMat.transparent = true;
+      tile.topMat.opacity = 0.86;
+      tile.mesh.position.y = -0.06;
+      tile.mesh.scale.y = 0.67;
+      tile.mesh.castShadow = false;
+    } else {
+      tile.topMat.color.copy(tile.awakeColor);
+      tile.topMat.roughness = 0.84;
+      tile.topMat.metalness = 0.02;
+      tile.topMat.transparent = false;
+      tile.topMat.opacity = 1.0;
+      tile.mesh.position.y = 0;
+      tile.mesh.scale.y = 1.0;
+      tile.mesh.castShadow = true;
+    }
+    tile.topMat.needsUpdate = true;
+
+    this._buildTerrainEditMesh(key, newKind, withEffect);
+  }
+
+  _buildTerrainEditMesh(key, kind, withEffect = false) {
+    const existing = this.terrainFxMeshes.get(key);
+    if (existing) {
+      this.terrainFxGroup.remove(existing.group);
+      this.terrainFxMeshes.delete(key);
+    }
+
+    const [x, z] = key.split(',').map(Number);
+    const wp = tileToWorld(x, z);
+
+    if (!kind) {
+      if (withEffect) this.spawnBurst(new THREE.Vector3(wp.x, 0.35, wp.z), 0xc7e6c3, 10);
+      return;
+    }
+
+    const g = new THREE.Group();
+    g.position.set(wp.x, 0.18, wp.z);
+    let cloud = null;
+    let halo = null;
+
+    if (kind === 'hill') {
+      // ⛰️ 疊翠小山：莫蘭迪青翠雙層低多邊形山峰
+      const rockMat = new THREE.MeshStandardMaterial({ color: 0xbcb3a6, roughness: 0.9, flatShading: true });
+      const mossMat = new THREE.MeshStandardMaterial({ color: 0x85ab8f, roughness: 0.82, flatShading: true });
+      const mainPeak = new THREE.Mesh(new THREE.ConeGeometry(0.5, 1.08, 6), mossMat);
+      mainPeak.position.set(-0.04, 0.54, -0.04);
+      mainPeak.castShadow = true;
+      mainPeak.receiveShadow = true;
+      const sidePeak = new THREE.Mesh(new THREE.ConeGeometry(0.36, 0.68, 5), rockMat);
+      sidePeak.position.set(0.24, 0.34, 0.2);
+      sidePeak.castShadow = true;
+      const smallStone = new THREE.Mesh(new THREE.DodecahedronGeometry(0.16, 0), rockMat);
+      smallStone.position.set(-0.28, 0.12, 0.24);
+      g.add(mainPeak, sidePeak, smallStone);
+    } else if (kind === 'peak') {
+      // 🏔️ 雲海靈峰：高聳雪頂雙峰＋金石光帶＋環繞小浮雲
+      const stoneMat = new THREE.MeshStandardMaterial({ color: 0x9aa4ae, roughness: 0.85, flatShading: true });
+      const snowMat = new THREE.MeshStandardMaterial({ color: 0xf7fafc, roughness: 0.55, flatShading: true });
+      const goldMat = new THREE.MeshStandardMaterial({
+        color: 0xffdf91,
+        emissive: 0xffc65c,
+        emissiveIntensity: 0.9
+      });
+      const mainBody = new THREE.Mesh(new THREE.ConeGeometry(0.52, 1.65, 6), stoneMat);
+      mainBody.position.set(0, 0.82, 0);
+      mainBody.castShadow = true;
+      const snowCap = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.64, 6), snowMat);
+      snowCap.position.set(0, 1.38, 0);
+      const subPeak = new THREE.Mesh(new THREE.ConeGeometry(0.34, 0.98, 5), stoneMat);
+      subPeak.position.set(0.26, 0.49, 0.22);
+      subPeak.castShadow = true;
+      const subSnow = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.35, 5), snowMat);
+      subSnow.position.set(0.26, 0.84, 0.22);
+
+      halo = new THREE.Mesh(new THREE.TorusGeometry(0.28, 0.02, 6, 20), goldMat);
+      halo.rotation.x = Math.PI / 2;
+      halo.position.y = 1.72;
+
+      cloud = new THREE.Group();
+      const cloudMat = new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        transparent: true,
+        opacity: 0.78,
+        roughness: 0.9,
+        flatShading: true
+      });
+      const c1 = new THREE.Mesh(new THREE.IcosahedronGeometry(0.16, 0), cloudMat);
+      c1.scale.set(1.5, 0.6, 1.1);
+      c1.position.set(0.38, 1.05, 0);
+      const c2 = new THREE.Mesh(new THREE.IcosahedronGeometry(0.12, 0), cloudMat);
+      c2.scale.set(1.4, 0.6, 1.0);
+      c2.position.set(-0.36, 0.92, 0.14);
+      cloud.add(c1, c2);
+
+      g.add(mainBody, snowCap, subPeak, subSnow, halo, cloud);
+    } else if (kind === 'river') {
+      // 🌊 靜瀾河流：水面流光波紋與岸邊小卵石
+      const rippleMat = new THREE.MeshBasicMaterial({
+        color: 0xe8fbff,
+        transparent: true,
+        opacity: 0.58
+      });
+      const r1 = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.015, 0.06), rippleMat);
+      r1.position.set(-0.1, -0.1, -0.14);
+      const r2 = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.015, 0.05), rippleMat);
+      r2.position.set(0.14, -0.1, 0.16);
+      const pebbleMat = new THREE.MeshStandardMaterial({ color: 0xd6cfc3, roughness: 0.85, flatShading: true });
+      const p1 = new THREE.Mesh(new THREE.IcosahedronGeometry(0.08, 0), pebbleMat);
+      p1.scale.set(1.2, 0.55, 1);
+      p1.position.set(-0.38, -0.08, 0.36);
+      g.add(r1, r2, p1);
+      halo = r1;
+    } else if (kind === 'bridge') {
+      // 🌉 雅致木橋：橫跨河面的莫蘭迪拱橋＋兩側護欄與橋頭小燈
+      const woodMat = new THREE.MeshStandardMaterial({ color: 0xc8a382, roughness: 0.78, flatShading: true });
+      const railMat = new THREE.MeshStandardMaterial({ color: 0x9c785c, roughness: 0.8, flatShading: true });
+      const deck = new THREE.Mesh(new THREE.BoxGeometry(1.06, 0.09, 0.62), woodMat);
+      deck.position.y = 0.06;
+      deck.castShadow = true;
+      deck.receiveShadow = true;
+      const archCenter = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.08, 0.6), woodMat);
+      archCenter.position.y = 0.11;
+      g.add(deck, archCenter);
+
+      for (const rz of [-0.28, 0.28]) {
+        const rail = new THREE.Mesh(new THREE.BoxGeometry(1.02, 0.05, 0.05), railMat);
+        rail.position.set(0, 0.28, rz);
+        g.add(rail);
+        for (const rx of [-0.42, 0, 0.42]) {
+          const post = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.24, 0.06), railMat);
+          post.position.set(rx, 0.17, rz);
+          g.add(post);
+        }
+      }
+      const lamp = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.055, 0),
+        new THREE.MeshBasicMaterial({ color: 0xffe8a3 })
+      );
+      lamp.position.set(0, 0.34, 0.28);
+      g.add(lamp);
+    }
+
+    // 讓所有造景物點擊時都能回傳所屬地塊 key，方便復原草地或架設木橋！
+    g.traverse((obj) => {
+      obj.userData = { interactType: 'tile', key, x, z };
+    });
+
+    this.terrainFxGroup.add(g);
+    this.terrainFxMeshes.set(key, {
+      group: g,
+      kind,
+      cloud,
+      halo,
+      phase: Math.random() * Math.PI * 2,
+      popScale: withEffect ? 0.1 : 1.0
+    });
+
+    if (withEffect) {
+      const burstCol = kind === 'river' ? 0x99e6ff : kind === 'peak' ? 0xffe49e : 0xb5e8b8;
+      this.spawnBurst(new THREE.Vector3(wp.x, 0.65, wp.z), burstCol, 18);
+      this.makeTravelerHop();
+    }
   }
 
   // ==================== 佈置小物建構與互動 ====================
@@ -1917,6 +2218,101 @@ export class LumenEngine {
       light.position.y = 0.68;
       g.add(light);
       orreryRings = [ringGold, ringSilver, ringViolet];
+    } else if (entry.decoId === 'fountain') {
+      // ⛲ 靜謐光泉（三層石盆＋發光水柱結晶）
+      const stoneMat = new THREE.MeshStandardMaterial({ color: 0xe2ddd6, roughness: 0.82, flatShading: true });
+      const waterMat = new THREE.MeshStandardMaterial({
+        color: 0x99e0f5,
+        emissive: 0x6dc7e8,
+        emissiveIntensity: 0.55,
+        transparent: true,
+        opacity: 0.88,
+        roughness: 0.18
+      });
+      const basin = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.36, 0.16, 8), stoneMat);
+      basin.position.y = 0.08;
+      basin.castShadow = true;
+      const pool = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.34, 0.05, 8), waterMat);
+      pool.position.y = 0.15;
+      const midPost = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.11, 0.32, 6), stoneMat);
+      midPost.position.y = 0.32;
+      const upperBowl = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.14, 0.1, 8), stoneMat);
+      upperBowl.position.y = 0.48;
+      const spout = new THREE.Mesh(new THREE.OctahedronGeometry(0.11, 0), waterMat);
+      spout.position.y = 0.66;
+      light = new THREE.PointLight(0x8be4ff, 0.95, 3.8);
+      light.position.y = 0.72;
+      g.add(basin, pool, midPost, upperBowl, spout, light);
+      halo = spout;
+    } else if (entry.decoId === 'pagoda') {
+      // 🏯 雲海小亭（四柱莫蘭迪木亭＋飛簷＋簷下暖燈）
+      const stoneMat = new THREE.MeshStandardMaterial({ color: 0xe3dcd2, roughness: 0.86, flatShading: true });
+      const woodMat = new THREE.MeshStandardMaterial({ color: 0xb38a6e, roughness: 0.78, flatShading: true });
+      const roofMat = new THREE.MeshStandardMaterial({ color: 0x6f8b88, roughness: 0.72, flatShading: true });
+      const base = new THREE.Mesh(new THREE.BoxGeometry(0.74, 0.12, 0.74), stoneMat);
+      base.position.y = 0.06;
+      base.castShadow = true;
+      g.add(base);
+      const pillarGeo = new THREE.CylinderGeometry(0.032, 0.036, 0.56, 6);
+      for (const [px, pz] of [[-0.25, -0.25], [0.25, -0.25], [-0.25, 0.25], [0.25, 0.25]]) {
+        const col = new THREE.Mesh(pillarGeo, woodMat);
+        col.position.set(px, 0.38, pz);
+        col.castShadow = true;
+        g.add(col);
+      }
+      const roof1 = new THREE.Mesh(new THREE.ConeGeometry(0.58, 0.26, 4), roofMat);
+      roof1.position.y = 0.78;
+      roof1.rotation.y = Math.PI / 4;
+      roof1.castShadow = true;
+      const finial = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.065, 0),
+        new THREE.MeshStandardMaterial({ color: 0xffe49e, emissive: 0xffc65c, emissiveIntensity: 1.3 })
+      );
+      finial.position.y = 0.96;
+      const lamp = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.09, 0),
+        new THREE.MeshStandardMaterial({ color: 0xfff0b8, emissive: 0xffc65c, emissiveIntensity: 1.55 })
+      );
+      lamp.position.y = 0.52;
+      light = new THREE.PointLight(0xffcb78, 1.15, 4.4);
+      light.position.y = 0.55;
+      g.add(roof1, finial, lamp, light);
+      chimePivot = lamp;
+    } else if (entry.decoId === 'sundial') {
+      // 🧭 隱藏裝置：永恆星晷（金銅日晷盤＋交錯旋轉星環指針）
+      const baseMat = new THREE.MeshStandardMaterial({ color: 0xebe4da, roughness: 0.7, flatShading: true });
+      const goldMat = new THREE.MeshStandardMaterial({
+        color: 0xf2c96d,
+        emissive: 0xd9a043,
+        emissiveIntensity: 0.65,
+        roughness: 0.28,
+        metalness: 0.35
+      });
+      const ped = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.4, 0.2, 8), baseMat);
+      ped.position.y = 0.1;
+      ped.castShadow = true;
+      const dial = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.36, 0.05, 16), goldMat);
+      dial.position.y = 0.24;
+      dial.rotation.x = 0.25;
+      const gnomon = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.42, 3), goldMat);
+      gnomon.position.set(0, 0.44, 0);
+      gnomon.rotation.x = -0.35;
+      const r1 = new THREE.Mesh(new THREE.TorusGeometry(0.34, 0.02, 6, 24), goldMat);
+      r1.position.y = 0.68;
+      const r2 = new THREE.Mesh(
+        new THREE.TorusGeometry(0.24, 0.018, 6, 20),
+        new THREE.MeshStandardMaterial({ color: 0xfff0b8, emissive: 0xffd275, emissiveIntensity: 1.1 })
+      );
+      r2.position.y = 0.68;
+      const r3 = new THREE.Mesh(
+        new THREE.TorusGeometry(0.16, 0.015, 6, 18),
+        new THREE.MeshStandardMaterial({ color: 0xffd0e8, emissive: 0xff9ec8, emissiveIntensity: 0.85 })
+      );
+      r3.position.y = 0.68;
+      light = new THREE.PointLight(0xffd782, 1.35, 5.2);
+      light.position.y = 0.76;
+      g.add(ped, dial, gnomon, r1, r2, r3, light);
+      orreryRings = [r1, r2, r3];
     }
 
     const isWorn = Boolean(entry.worn);
@@ -2260,6 +2656,108 @@ export class LumenEngine {
       }
       g.position.set(0, 0, 0);
       extra = { segments, orbitRadius: 3.15, height: 2.75 };
+    } else if (id === 'owl') {
+      // 🦉 月羽梟（雪白圓潤幾何貓頭鷹＋金眼雙翅）
+      const bodyMat = new THREE.MeshStandardMaterial({
+        color: 0xf7f4ee,
+        emissive: 0xd9e6f2,
+        emissiveIntensity: 0.35,
+        roughness: 0.5,
+        flatShading: true
+      });
+      const eyeMat = new THREE.MeshBasicMaterial({ color: 0xffd56b });
+      const body = new THREE.Mesh(new THREE.IcosahedronGeometry(0.22, 1), bodyMat);
+      body.scale.set(0.95, 1.2, 0.9);
+      g.add(body);
+      const earL = new THREE.Mesh(new THREE.ConeGeometry(0.055, 0.14, 3), bodyMat);
+      earL.position.set(-0.11, 0.25, 0.02);
+      earL.rotation.z = 0.25;
+      const earR = new THREE.Mesh(new THREE.ConeGeometry(0.055, 0.14, 3), bodyMat);
+      earR.position.set(0.11, 0.25, 0.02);
+      earR.rotation.z = -0.25;
+      const eyeL = new THREE.Mesh(new THREE.SphereGeometry(0.042, 6, 6), eyeMat);
+      eyeL.position.set(-0.075, 0.08, 0.18);
+      const eyeR = new THREE.Mesh(new THREE.SphereGeometry(0.042, 6, 6), eyeMat);
+      eyeR.position.set(0.075, 0.08, 0.18);
+      const wingGeo = new THREE.BoxGeometry(0.36, 0.04, 0.2);
+      const wingL = new THREE.Group();
+      const mL = new THREE.Mesh(wingGeo, bodyMat);
+      mL.position.x = -0.2;
+      wingL.add(mL);
+      const wingR = new THREE.Group();
+      const mR = new THREE.Mesh(wingGeo, bodyMat);
+      mR.position.x = 0.2;
+      wingR.add(mR);
+      g.add(earL, earR, eyeL, eyeR, wingL, wingR);
+      g.position.set(-2.4, 2.45, 1.2);
+      extra = { wingL, wingR, radius: 2.9, height: 2.55 };
+    } else if (id === 'koi') {
+      // 🐟 琉璃錦鯉（紅白金三色浮空光鯉）
+      const whiteMat = new THREE.MeshStandardMaterial({
+        color: 0xfff8f2,
+        emissive: 0xffd2b8,
+        emissiveIntensity: 0.48,
+        roughness: 0.3,
+        flatShading: true
+      });
+      const redMat = new THREE.MeshStandardMaterial({
+        color: 0xf27d6b,
+        emissive: 0xe86b58,
+        emissiveIntensity: 0.55,
+        flatShading: true
+      });
+      const body = new THREE.Mesh(new THREE.IcosahedronGeometry(0.18, 1), whiteMat);
+      body.scale.set(0.75, 0.72, 1.9);
+      const spot = new THREE.Mesh(new THREE.SphereGeometry(0.13, 6, 6), redMat);
+      spot.position.set(0, 0.05, 0.12);
+      const tailPivot = new THREE.Group();
+      tailPivot.position.set(0, 0, -0.32);
+      const tail = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.28, 3), redMat);
+      tail.rotation.x = Math.PI / 2;
+      tail.position.z = -0.14;
+      tailPivot.add(tail);
+      g.add(body, spot, tailPivot);
+      g.position.set(1.8, 1.25, -1.5);
+      extra = { tailPivot, radius: 2.4, height: 1.28 };
+    } else if (id === 'phoenix') {
+      // 🦚 隱藏訪客：晨曦光鸞（緋金彩羽幾何鳳凰＋三條流光尾羽）
+      const bodyMat = new THREE.MeshStandardMaterial({
+        color: 0xffa675,
+        emissive: 0xff8c42,
+        emissiveIntensity: 0.85,
+        roughness: 0.22,
+        flatShading: true
+      });
+      const goldMat = new THREE.MeshStandardMaterial({
+        color: 0xfff0b3,
+        emissive: 0xffd266,
+        emissiveIntensity: 1.35,
+        flatShading: true
+      });
+      const body = new THREE.Mesh(new THREE.ConeGeometry(0.17, 0.56, 5), bodyMat);
+      body.rotation.x = Math.PI / 2;
+      const crest = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.22, 4), goldMat);
+      crest.position.set(0, 0.16, 0.18);
+      crest.rotation.x = -0.4;
+      const wingL = new THREE.Group();
+      const wlMesh = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.035, 0.28), goldMat);
+      wlMesh.position.x = -0.34;
+      wingL.add(wlMesh);
+      const wingR = new THREE.Group();
+      const wrMesh = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.035, 0.28), goldMat);
+      wrMesh.position.x = 0.34;
+      wingR.add(wrMesh);
+      const tailPivot = new THREE.Group();
+      tailPivot.position.set(0, 0, -0.28);
+      for (const tx of [-0.1, 0, 0.1]) {
+        const plume = new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.56, 4), tx === 0 ? goldMat : bodyMat);
+        plume.rotation.x = -Math.PI / 2;
+        plume.position.set(tx, 0, -0.28);
+        tailPivot.add(plume);
+      }
+      g.add(body, crest, wingL, wingR, tailPivot);
+      g.position.set(0, 3.1, 0);
+      extra = { wingL, wingR, tailPivot, radius: 3.4, height: 3.15 };
     } else {
       return null;
     }
@@ -2568,7 +3066,11 @@ export class LumenEngine {
       if (ud.interactType === 'tile') {
         const t = this.tileMeshes.get(ud.key);
         const occupied = this.plantMeshes.has(ud.key) || this.decoMeshes.has(ud.key);
-        if (
+        const isTerrainTool = this.selectedTool.startsWith('terrain:');
+        if (t && isTerrainTool && !t.hasPillar && !occupied) {
+          foundTile = t;
+          pointerStyle = 'pointer';
+        } else if (
           t &&
           t.plantable &&
           !occupied &&
@@ -2633,8 +3135,14 @@ export class LumenEngine {
       }
       if (ud.interactType === 'tile') {
         const t = this.tileMeshes.get(ud.key);
-        if (t && t.plantable && this.cb.onTileClick) {
-          this.cb.onTileClick(ud.key);
+        if (t && this.cb.onTileClick) {
+          if (this.selectedTool.startsWith('terrain:') || t.plantable) {
+            this.cb.onTileClick(ud.key, {
+              hasPillar: t.hasPillar,
+              isNaturalWater: t.isNaturalWater,
+              terrainEdit: t.terrainEdit
+            });
+          }
         }
         return;
       }
@@ -2767,6 +3275,25 @@ export class LumenEngine {
         if (pNode.crystal) {
           pNode.crystal.rotation.y -= dt * 1.4;
           pNode.crystal.rotation.x = Math.sin(this.elapsed * 1.6 + pNode.phase) * 0.18;
+        }
+      }
+    }
+
+    // 山岳雲霧與河流波紋微動動畫
+    for (const tf of this.terrainFxMeshes.values()) {
+      if (tf.popScale < 1) {
+        tf.popScale = Math.min(1, tf.popScale + dt * 4.2);
+        const ease = 1 - Math.pow(1 - tf.popScale, 3);
+        tf.group.scale.setScalar(ease);
+      }
+      if (tf.cloud) {
+        tf.cloud.rotation.y += dt * 0.35;
+      }
+      if (tf.halo) {
+        if (tf.kind === 'river') {
+          tf.halo.position.x = -0.1 + Math.sin(this.elapsed * 1.8 + tf.phase) * 0.12;
+        } else {
+          tf.halo.rotation.z += dt * 0.9;
         }
       }
     }
@@ -3086,6 +3613,41 @@ export class LumenEngine {
           v.segments[i].position.set(sx, sy, sz);
           v.segments[i].rotation.y = -segAng;
         }
+      } else if (v.id === 'owl') {
+        const ang = -t * 0.34;
+        const r = v.radius + Math.max(0, this.islandHalfSpan - 3.2) * 0.5;
+        v.group.position.set(
+          this.worldCenter.x + Math.cos(ang) * r,
+          v.height + Math.sin(t * 1.2) * 0.2 + happyLift,
+          this.worldCenter.z + Math.sin(ang) * r
+        );
+        v.group.rotation.y = -ang + Math.PI;
+        const flap = Math.sin(t * 4.2) * 0.42;
+        v.wingL.rotation.z = flap;
+        v.wingR.rotation.z = -flap;
+      } else if (v.id === 'koi') {
+        const ang = t * 0.52;
+        const r = v.radius + Math.max(0, this.islandHalfSpan - 3.2) * 0.38;
+        v.group.position.set(
+          this.worldCenter.x + Math.cos(ang) * r,
+          v.height + Math.sin(t * 2.0) * 0.18 + happyLift,
+          this.worldCenter.z + Math.sin(ang) * r
+        );
+        v.group.rotation.y = -ang;
+        v.tailPivot.rotation.y = Math.sin(t * 7.2) * 0.45;
+      } else if (v.id === 'phoenix') {
+        const ang = t * 0.38;
+        const r = v.radius + Math.max(0, this.islandHalfSpan - 3.2) * 0.68;
+        v.group.position.set(
+          this.worldCenter.x + Math.cos(ang) * r,
+          v.height + Math.sin(t * 1.6) * 0.32 + happyLift,
+          this.worldCenter.z + Math.sin(ang) * r
+        );
+        v.group.rotation.y = -ang;
+        const flap = Math.sin(t * 5.6) * 0.52;
+        v.wingL.rotation.z = flap;
+        v.wingR.rotation.z = -flap;
+        v.tailPivot.rotation.x = Math.sin(t * 3.4) * 0.22;
       }
 
       if (v.giftStar && v.giftStar.visible) {
