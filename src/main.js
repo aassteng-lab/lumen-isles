@@ -290,6 +290,13 @@ const engine = new LumenEngine(el.canvasContainer, {
   },
 
   onPuzzleProgress(lit, total, awakened) {
+    if (state.isMergedSanctuary()) {
+      const homeLabel = state.getSanctuaryDisplayName();
+      el.islandSubtitle.textContent = `${homeLabel} · 連通綻放`;
+      el.mobileIslandName.textContent = homeLabel;
+      el.btnMobileHint.classList.add('hidden');
+      return;
+    }
     const def = state.getIslandDef();
     el.islandSubtitle.textContent = awakened ? `${def.name} · 微光綻放` : `${def.name} · 花苞 ${lit}/${total}`;
     el.mobileIslandName.textContent = awakened ? def.name : `${def.name} (${lit}/${total})`;
@@ -301,10 +308,15 @@ const engine = new LumenEngine(el.canvasContainer, {
     if (!res) return;
     audio.playIslandAwake();
     const def = state.getIslandDef(islandId);
+    const isExpansion = islandId !== 'starter';
     const nextStr = res.unlockedNext.length > 0 ? ` · 解鎖《${res.unlockedNext[0].name}》` : '';
-    showToast(`✦ ${def.name}甦醒 +${res.reward} 微光${nextStr}`, 2800);
+    if (isExpansion) {
+      showToast(`✦ 《${def.name}》已併入光嶼家園 +${res.reward} 微光！整座浮島面積擴大${nextStr}`, 3400);
+    } else {
+      showToast(`✦ ${def.name}甦醒 +${res.reward} 微光${nextStr}`, 2800);
+    }
     if (res.secrets && res.secrets.length > 0) {
-      setTimeout(() => announceSecrets(res.secrets), 1400);
+      setTimeout(() => announceSecrets(res.secrets), 1800);
     }
 
     if (!state.tutorialDone && state.tutorialStep <= 1) {
@@ -314,6 +326,17 @@ const engine = new LumenEngine(el.canvasContainer, {
     }
     refreshAllUI();
     refreshVisitors();
+
+    // 若過關的是擴張新島，於喚醒波紋後自動併入並切回變大的《光嶼家園》！
+    if (isExpansion && state.islands.starter?.awakened) {
+      setTimeout(() => {
+        state.currentIslandId = 'starter';
+        state.save();
+        loadCurrentIslandView(islandId);
+        refreshAllUI();
+        refreshVisitors();
+      }, 1450);
+    }
   },
 
   onTileClick(key) {
@@ -705,17 +728,38 @@ function selectTool(toolId) {
   renderTutorial();
 }
 
+function loadCurrentIslandView(highlightIslandId = null) {
+  const ist = state.getIslandState();
+  const def = state.getIslandDef();
+  const mergedDefs = state.isMergedSanctuary() ? state.getMergedIslandDefs() : null;
+  engine.loadIsland(def, ist, mergedDefs, highlightIslandId);
+  engine.setTravelerOutfit(state.getOutfitDef(), false);
+}
+
 function renderIslandTabs() {
   el.islandTabs.innerHTML = '';
+  const mergedCount = state.getMergedIslandDefs().length;
   for (const def of ISLANDS) {
     const ist = state.getIslandState(def.id);
     const btn = document.createElement('button');
-    btn.className = `island-tab ${state.currentIslandId === def.id ? 'active' : ''}`;
+    const isStarter = def.id === 'starter';
+    const isMergedChild = !isStarter && ist.awakened;
+    const isActive = state.currentIslandId === def.id;
+    btn.className = `island-tab ${isActive ? 'active' : ''}`;
     btn.disabled = !ist.unlocked;
+
     const readyHere = Object.values(ist.plants || {}).filter((p) => p.dewReady && !p.withered).length;
-    const statusLabel = !ist.unlocked ? '🔒' : readyHere > 0 ? `✨${readyHere}` : ist.awakened ? '✦' : '○';
+    let label = def.name;
+    let statusLabel = !ist.unlocked ? '🔒' : '○ 挑戰併入';
+    if (isStarter) {
+      label = mergedCount >= 2 ? `🏡 光嶼家園 (${mergedCount}/${ISLANDS.length}島)` : def.name;
+      statusLabel = !ist.awakened ? '○' : readyHere > 0 ? `✨${readyHere}` : '✦ 主島';
+    } else if (isMergedChild) {
+      statusLabel = '✓ 已併入';
+    }
+
     btn.innerHTML = `
-      <span>${def.name}</span>
+      <span>${label}</span>
       <span class="island-state-dot">${statusLabel}</span>
     `;
     btn.addEventListener('click', () => switchIsland(def.id));
@@ -726,18 +770,35 @@ function renderIslandTabs() {
 function switchIsland(islandId) {
   const ist = state.getIslandState(islandId);
   if (!ist || !ist.unlocked) return;
+
+  // 若點擊已併入家園的子島，直接帶玩家回到合併後的大浮島《光嶼家園》！
+  if (islandId !== 'starter' && ist.awakened && state.islands.starter?.awakened) {
+    const def = state.getIslandDef(islandId);
+    state.currentIslandId = 'starter';
+    state.save();
+    loadCurrentIslandView(null);
+    audio.playHint();
+    closeDrawers();
+    refreshAllUI();
+    refreshVisitors();
+    completeTutorialAction('switch_island');
+    renderTutorial();
+    showToast(`🏡 《${def.name}》已併入光嶼家園，整座大浮島自由探索中！`, 2100);
+    return;
+  }
+
   state.currentIslandId = islandId;
   state.save();
   const def = state.getIslandDef(islandId);
-  engine.loadIsland(def, ist);
-  engine.setTravelerOutfit(state.getOutfitDef(), false);
+  loadCurrentIslandView(null);
   audio.playHint();
   closeDrawers();
   refreshAllUI();
   refreshVisitors();
   completeTutorialAction('switch_island');
   renderTutorial();
-  showToast(`🏝️ ${def.name}`, 1600);
+  const toastName = state.isMergedSanctuary() ? state.getSanctuaryDisplayName() : def.name;
+  showToast(`🏝️ ${toastName}`, 1600);
 }
 
 function updateMobileMoodWeatherLabel() {
@@ -1204,8 +1265,7 @@ setDockTab('seed');
 applyMood(state.mood, true);
 applyWeather(state.weather, true);
 syncAutoCycleTimer();
-engine.loadIsland(state.getIslandDef(), state.getIslandState());
-engine.setTravelerOutfit(state.getOutfitDef(), false);
+loadCurrentIslandView(null);
 refreshAllUI();
 refreshVisitors();
 

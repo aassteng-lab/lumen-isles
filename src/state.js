@@ -177,6 +177,7 @@ export class GameState {
             this.islands[def.id].unlocked = true;
           }
         }
+        this._migrateAwakenedToSanctuary();
       }
 
       const now = Date.now();
@@ -582,15 +583,75 @@ export class GameState {
     };
   }
 
+  _migrateAwakenedToSanctuary() {
+    const home = this.islands.starter;
+    if (!home) return;
+    let migrated = false;
+    for (const def of ISLANDS) {
+      if (def.id === 'starter') continue;
+      const ist = this.islands[def.id];
+      if (!ist) continue;
+      const ox = def.mergeOffset?.ox || 0;
+      const oz = def.mergeOffset?.oz || 0;
+      for (const [k, entry] of Object.entries(ist.plants || {})) {
+        const [x, z] = k.split(',').map(Number);
+        const gk = `${x + ox},${z + oz}`;
+        if (!home.plants[gk] && !home.decorations[gk]) {
+          home.plants[gk] = entry;
+        }
+        delete ist.plants[k];
+        migrated = true;
+      }
+      for (const [k, entry] of Object.entries(ist.decorations || {})) {
+        const [x, z] = k.split(',').map(Number);
+        const gk = `${x + ox},${z + oz}`;
+        if (!home.decorations[gk] && !home.plants[gk]) {
+          home.decorations[gk] = entry;
+        }
+        delete ist.decorations[k];
+        migrated = true;
+      }
+    }
+    // 若先前停留在已併入家園的分島，自動切回合併後的主浮島
+    if (this.currentIslandId !== 'starter' && this.islands[this.currentIslandId]?.awakened && home.awakened) {
+      this.currentIslandId = 'starter';
+      migrated = true;
+    }
+    if (migrated) this.save();
+  }
+
+  getMergedIslandDefs() {
+    return ISLANDS.filter((d) => this.islands[d.id]?.awakened);
+  }
+
+  isMergedSanctuary(islandId = this.currentIslandId) {
+    return islandId === 'starter' && Boolean(this.islands.starter?.awakened);
+  }
+
+  getSanctuaryDisplayName() {
+    const count = this.getMergedIslandDefs().length;
+    if (count >= 2) return `光嶼家園 (${count}/${ISLANDS.length}島)`;
+    return this.getIslandDef('starter').name;
+  }
+
   getIslandCaps(islandId = this.currentIslandId) {
-    const def = this.getIslandDef(islandId);
     const ist = this.getIslandState(islandId);
     const bonuses = this.getIslandBonuses(islandId);
+    let basePlantCap = this.getIslandDef(islandId).plantCap || 5;
+    let baseDecoCap = this.getIslandDef(islandId).decoCap || 3;
+
+    // 合併後的主浮島《光嶼家園》自動疊加所有已併入浮島的種植與佈置上限！
+    if (this.isMergedSanctuary(islandId)) {
+      const merged = this.getMergedIslandDefs();
+      basePlantCap = merged.reduce((sum, d) => sum + (d.plantCap || 4), 0);
+      baseDecoCap = merged.reduce((sum, d) => sum + (d.decoCap || 2), 0);
+    }
+
     return {
       plantCount: Object.keys(ist.plants || {}).length,
-      plantCap: (def.plantCap || 5) + bonuses.extraPlantCap,
+      plantCap: basePlantCap + bonuses.extraPlantCap,
       decoCount: Object.keys(ist.decorations || {}).length,
-      decoCap: def.decoCap || 3
+      decoCap: baseDecoCap
     };
   }
 

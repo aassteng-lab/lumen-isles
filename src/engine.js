@@ -23,11 +23,13 @@ export class LumenEngine {
 
     // 等角正交攝影機參數
     this.frustumSize = 11.2;
+    this.worldCenter = new THREE.Vector3(0, 0, 0);
+    this.islandHalfSpan = 3.2;
     this.camAngle = Math.PI / 4;
     this.targetCamAngle = Math.PI / 4;
     this.camPitch = 0.62; // 經典等角仰角
     this.targetCamPitch = 0.62;
-    this.camDist = 18;
+    this.camDist = 26;
     this.camZoom = 1.0;
     this.targetCamZoom = 1.0;
 
@@ -134,8 +136,8 @@ export class LumenEngine {
     const w = this.container.clientWidth;
     const h = Math.max(1, this.container.clientHeight);
     const aspect = w / h;
-    // 直向手機螢幕（aspect < 1）自動拉遠視野，確保整座 7x7 浮島不裁切
-    const effectiveHeight = aspect < 1 ? Math.max(this.frustumSize, 10.6 / aspect) : this.frustumSize;
+    // 直向手機螢幕（aspect < 1）自動等比拉遠視野，確保合併擴張後的大浮島不裁切
+    const effectiveHeight = aspect < 1 ? Math.max(this.frustumSize, (this.frustumSize * 0.96) / aspect) : this.frustumSize;
     this.camera.left = (-effectiveHeight * aspect) / 2;
     this.camera.right = (effectiveHeight * aspect) / 2;
     this.camera.top = effectiveHeight / 2;
@@ -161,6 +163,7 @@ export class LumenEngine {
     this.sunLight.shadow.camera.bottom = -d;
     this.sunLight.shadow.bias = -0.0008;
     this.scene.add(this.sunLight);
+    this.scene.add(this.sunLight.target);
 
     // 柔和補光避免背光面死黑
     this.rimLight = new THREE.DirectionalLight(0xd9e8ff, 0.32);
@@ -403,9 +406,9 @@ export class LumenEngine {
     this.islandGroup.add(g);
   }
 
-  // ==================== 載入浮島 ====================
+  // ==================== 載入浮島（支援多島過關併入合體擴張） ====================
 
-  loadIsland(islandDef, islandState) {
+  loadIsland(islandDef, islandState, mergedDefs = null, highlightIslandId = null) {
     this.currentDef = islandDef;
     this.currentState = islandState;
     this.clearHintButterfly();
@@ -435,18 +438,8 @@ export class LumenEngine {
     this.visitorNodes.clear();
 
     const isAwakened = Boolean(islandState.awakened);
-    const omitted = new Set(islandDef.omittedTiles || []);
-    const waterSet = new Set(islandDef.waterTiles || []);
-    const pillarMap = new Map();
-    for (const p of islandDef.pillars || []) {
-      pillarMap.set(`${p.x},${p.z}`, p);
-    }
-    const opticMap = new Map();
-    if (!isAwakened) {
-      for (const o of islandDef.optics || []) {
-        opticMap.set(`${o.x},${o.z}`, o);
-      }
-    }
+    const isMergedMode = Boolean(isAwakened && Array.isArray(mergedDefs) && mergedDefs.length > 0);
+    const sections = isMergedMode ? mergedDefs : [islandDef];
 
     const terrainGroup = new THREE.Group();
     terrainGroup.userData.isTerrain = true;
@@ -454,155 +447,245 @@ export class LumenEngine {
 
     const tileTopGeo = new THREE.BoxGeometry(1.04, 0.36, 1.04);
     const tileSubGeo = new THREE.BoxGeometry(0.96, 0.42, 0.96);
-    const sideMat = new THREE.MeshStandardMaterial({
-      color: islandState.awakened ? islandDef.awakePalette.side : islandDef.sleepPalette.side,
-      roughness: 0.88,
-      flatShading: true
-    });
-    this.islandSideMat = sideMat;
 
-    // 建構 7x7 浮島地塊
     const walkableTiles = [];
-    for (let x = 0; x < islandDef.gridSize; x++) {
-      for (let z = 0; z < islandDef.gridSize; z++) {
-        const key = `${x},${z}`;
-        if (omitted.has(key)) continue;
+    let minWX = Infinity;
+    let maxWX = -Infinity;
+    let minWZ = Infinity;
+    let maxWZ = -Infinity;
 
-        const worldPos = tileToWorld(x, z);
-        const isWater = waterSet.has(key);
-        const hasPillar = pillarMap.has(key);
-        const hasOptic = opticMap.has(key);
-        const checker = (x + z) % 2 === 0;
+    this.islandSideMat = null;
+    this.islandUnderMat = null;
 
-        const sleepHex = checker ? islandDef.sleepPalette.topA : islandDef.sleepPalette.topB;
-        const awakeHex = checker ? islandDef.awakePalette.topA : islandDef.awakePalette.topB;
+    for (const sec of sections) {
+      const ox = isMergedMode ? sec.mergeOffset?.ox || 0 : 0;
+      const oz = isMergedMode ? sec.mergeOffset?.oz || 0 : 0;
+      const secAwake = isMergedMode ? true : isAwakened;
 
-        if (isWater) {
-          const waterMat = new THREE.MeshStandardMaterial({
-            color: MOODS[this.currentMood].waterColor,
-            roughness: 0.25,
-            metalness: 0.08,
-            transparent: true,
-            opacity: 0.86,
+      const omitted = new Set(sec.omittedTiles || []);
+      const waterSet = new Set(sec.waterTiles || []);
+      const pillarMap = new Map();
+      // 合併大浮島模式下，僅保留核心起點島的正中央主石柱發光，其餘併入島石柱化光騰出更大空間！
+      const keepPillars = !isMergedMode || sec.id === 'starter';
+      if (keepPillars) {
+        for (const p of sec.pillars || []) {
+          pillarMap.set(`${p.x},${p.z}`, p);
+        }
+      }
+      const opticMap = new Map();
+      if (!secAwake) {
+        for (const o of sec.optics || []) {
+          opticMap.set(`${o.x},${o.z}`, o);
+        }
+      }
+
+      const sideMat = new THREE.MeshStandardMaterial({
+        color: secAwake ? sec.awakePalette.side : sec.sleepPalette.side,
+        roughness: 0.88,
+        flatShading: true
+      });
+      if (!this.islandSideMat) this.islandSideMat = sideMat;
+
+      for (let x = 0; x < sec.gridSize; x++) {
+        for (let z = 0; z < sec.gridSize; z++) {
+          const localKey = `${x},${z}`;
+          if (omitted.has(localKey)) continue;
+
+          const gx = x + ox;
+          const gz = z + oz;
+          const gKey = `${gx},${gz}`;
+          if (this.tileMeshes.has(gKey)) continue;
+
+          const worldPos = tileToWorld(gx, gz);
+          if (worldPos.x < minWX) minWX = worldPos.x;
+          if (worldPos.x > maxWX) maxWX = worldPos.x;
+          if (worldPos.z < minWZ) minWZ = worldPos.z;
+          if (worldPos.z > maxWZ) maxWZ = worldPos.z;
+
+          const isWater = waterSet.has(localKey);
+          const hasPillar = pillarMap.has(localKey);
+          const hasOptic = opticMap.has(localKey);
+          const checker = (gx + gz) % 2 === 0;
+
+          const sleepHex = checker ? sec.sleepPalette.topA : sec.sleepPalette.topB;
+          const awakeHex = checker ? sec.awakePalette.topA : sec.awakePalette.topB;
+
+          if (isWater) {
+            const waterMat = new THREE.MeshStandardMaterial({
+              color: MOODS[this.currentMood].waterColor,
+              roughness: 0.25,
+              metalness: 0.08,
+              transparent: true,
+              opacity: 0.86,
+              flatShading: true
+            });
+            const waterMesh = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.24, 1.05), waterMat);
+            waterMesh.position.set(worldPos.x, -0.06, worldPos.z);
+            waterMesh.receiveShadow = true;
+            terrainGroup.add(waterMesh);
+
+            const rim = new THREE.Mesh(tileSubGeo, sideMat);
+            rim.position.set(worldPos.x, -0.34, worldPos.z);
+            terrainGroup.add(rim);
+
+            this.tileMeshes.set(gKey, {
+              mesh: waterMesh,
+              topMat: waterMat,
+              x: gx,
+              z: gz,
+              isWater: true,
+              walkable: false,
+              plantable: false
+            });
+            continue;
+          }
+
+          const isFreshMerge = Boolean(highlightIslandId && sec.id === highlightIslandId);
+          const topMat = new THREE.MeshStandardMaterial({
+            color: secAwake && !isFreshMerge ? awakeHex : sleepHex,
+            roughness: 0.84,
+            metalness: 0.02,
             flatShading: true
           });
-          const waterMesh = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.24, 1.05), waterMat);
-          waterMesh.position.set(worldPos.x, -0.06, worldPos.z);
-          waterMesh.receiveShadow = true;
-          terrainGroup.add(waterMesh);
+          const topMesh = new THREE.Mesh(tileTopGeo, topMat);
+          topMesh.position.set(worldPos.x, 0, worldPos.z);
+          topMesh.receiveShadow = true;
+          topMesh.castShadow = true;
+          topMesh.userData = { interactType: 'tile', key: gKey, x: gx, z: gz };
+          terrainGroup.add(topMesh);
 
-          const rim = new THREE.Mesh(tileSubGeo, sideMat);
-          rim.position.set(worldPos.x, -0.34, worldPos.z);
-          terrainGroup.add(rim);
+          const subMesh = new THREE.Mesh(tileSubGeo, sideMat);
+          subMesh.position.set(worldPos.x, -0.34, worldPos.z);
+          subMesh.receiveShadow = true;
+          terrainGroup.add(subMesh);
 
-          this.tileMeshes.set(key, {
-            mesh: waterMesh,
-            topMat: waterMat,
-            x,
-            z,
-            isWater: true,
-            walkable: false,
-            plantable: false
+          const plantable = !hasPillar && !hasOptic;
+          const walkable = !hasPillar && !hasOptic;
+          if (walkable) walkableTiles.push(worldPos);
+
+          const distFromCenter = Math.hypot(x - GRID_OFFSET, z - GRID_OFFSET);
+          this.tileMeshes.set(gKey, {
+            mesh: topMesh,
+            topMat,
+            x: gx,
+            z: gz,
+            isWater: false,
+            hasPillar,
+            walkable,
+            plantable,
+            sleepColor: new THREE.Color(sleepHex),
+            awakeColor: new THREE.Color(awakeHex),
+            awakenDelay: isFreshMerge ? distFromCenter * 0.12 : -1,
+            awakenProgress: secAwake && !isFreshMerge ? 1 : 0
           });
-          continue;
         }
+      }
 
-        const topMat = new THREE.MeshStandardMaterial({
-          color: islandState.awakened ? awakeHex : sleepHex,
-          roughness: 0.84,
-          metalness: 0.02,
-          flatShading: true
+      // 每座子島底部的低多邊形倒錐浮岩層
+      const secCenter = tileToWorld(GRID_OFFSET + ox, GRID_OFFSET + oz);
+      const underMat = new THREE.MeshStandardMaterial({
+        color: secAwake ? sec.awakePalette.under : sec.sleepPalette.under,
+        roughness: 0.92,
+        flatShading: true
+      });
+      if (!this.islandUnderMat) this.islandUnderMat = underMat;
+
+      const baseR = sec.id === 'starter' ? 3.2 : 3.7;
+      const baseSpire = new THREE.Mesh(new THREE.ConeGeometry(baseR, 3.5, 7), underMat);
+      baseSpire.rotation.x = Math.PI;
+      baseSpire.position.set(secCenter.x, -2.28, secCenter.z);
+      terrainGroup.add(baseSpire);
+
+      const sideSpireOffsets = [
+        [-1.6, -1.55, 1.2, 1.35, 1.9],
+        [1.7, -1.65, -1.1, 1.25, 1.85],
+        [-1.1, -1.7, -1.7, 1.05, 1.75],
+        [1.3, -1.6, 1.5, 1.15, 2.0]
+      ];
+      for (const [sx, sy, sz, r, h] of sideSpireOffsets) {
+        const sp = new THREE.Mesh(new THREE.ConeGeometry(r, h, 5), underMat);
+        sp.rotation.x = Math.PI;
+        sp.position.set(secCenter.x + sx, sy, secCenter.z + sz);
+        terrainGroup.add(sp);
+      }
+
+      // 裝飾石碑與發光主石柱
+      if (keepPillars) {
+        (sec.pillars || []).forEach((p, idx) => {
+          const wp = tileToWorld(p.x + ox, p.z + oz);
+          const isMain = idx === 0;
+          const pillarNode = this._buildPillar(p, sec, secAwake, isMain);
+          pillarNode.group.position.set(wp.x, 0.18, wp.z);
+          terrainGroup.add(pillarNode.group);
+          this.pillarNodes.push(pillarNode);
         });
-        const topMesh = new THREE.Mesh(tileTopGeo, topMat);
-        topMesh.position.set(worldPos.x, 0, worldPos.z);
-        topMesh.receiveShadow = true;
-        topMesh.castShadow = true;
-        topMesh.userData = { interactType: 'tile', key, x, z };
-        terrainGroup.add(topMesh);
+      }
 
-        // 浮島地基石層
-        const subMesh = new THREE.Mesh(tileSubGeo, sideMat);
-        subMesh.position.set(worldPos.x, -0.34, worldPos.z);
-        subMesh.receiveShadow = true;
-        terrainGroup.add(subMesh);
+      // 光學解謎機關：僅於尚未甦醒的獨立解謎浮島顯示
+      if (!secAwake) {
+        for (const o of sec.optics || []) {
+          const currentDir =
+            islandState.opticsDirs[o.id] !== undefined ? islandState.opticsDirs[o.id] : o.dir || 0;
+          const node = this._buildOpticNode(o, currentDir);
+          const wp = tileToWorld(o.x + ox, o.z + oz);
+          node.group.position.set(wp.x, 0.18, wp.z);
+          this.opticsGroup.add(node.group);
+          this.opticNodes.set(o.id, node);
+        }
+      }
 
-        const plantable = !hasPillar && !hasOptic;
-        const walkable = !hasPillar && !hasOptic;
-        if (walkable) walkableTiles.push(worldPos);
-
-        this.tileMeshes.set(key, {
-          mesh: topMesh,
-          topMat,
-          x,
-          z,
-          isWater: false,
-          hasPillar,
-          walkable,
-          plantable,
-          sleepColor: new THREE.Color(sleepHex),
-          awakeColor: new THREE.Color(awakeHex),
-          awakenDelay: -1,
-          awakenProgress: isAwakened ? 1 : 0
-        });
+      // 新併入大陸的慶祝粒子與光環
+      if (highlightIslandId && sec.id === highlightIslandId) {
+        this.spawnBurst(new THREE.Vector3(secCenter.x, 0.9, secCenter.z), sec.awakePalette.accent || 0xffe49c, 28);
+        const ringGeo = new THREE.RingGeometry(0.35, 0.65, 32);
+        ringGeo.rotateX(-Math.PI / 2);
+        const ring = new THREE.Mesh(
+          ringGeo,
+          new THREE.MeshBasicMaterial({
+            color: sec.awakePalette.accent || 0xffe49c,
+            transparent: true,
+            opacity: 0.9,
+            side: THREE.DoubleSide,
+            depthWrite: false
+          })
+        );
+        ring.position.set(secCenter.x, 0.28, secCenter.z);
+        this.fxGroup.add(ring);
+        this.ripples.push({ mesh: ring, age: 0, maxAge: 2.0 });
       }
     }
 
-    // 浮島底部的低多邊形倒錐岩層（視覺上漂浮在雲海中）
-    const underMat = new THREE.MeshStandardMaterial({
-      color: islandState.awakened ? islandDef.awakePalette.under : islandDef.sleepPalette.under,
-      roughness: 0.92,
-      flatShading: true
-    });
-    this.islandUnderMat = underMat;
-    const baseSpire = new THREE.Mesh(new THREE.ConeGeometry(3.8, 3.6, 7), underMat);
-    baseSpire.rotation.x = Math.PI;
-    baseSpire.position.y = -2.32;
-    terrainGroup.add(baseSpire);
+    // 計算整座浮島（或合併大浮島）的幾何中心與自動適配鏡頭視野
+    if (minWX < Infinity) {
+      this.worldCenter.set((minWX + maxWX) / 2, 0, (minWZ + maxWZ) / 2);
+      const span = Math.max(maxWX - minWX, maxWZ - minWZ);
+      this.islandHalfSpan = Math.max(3.0, span / 2);
+      this.frustumSize = isMergedMode ? Math.max(11.0, span * 0.82 + 4.4) : 11.2;
+      this.targetCamZoom = 1.0;
+      this._updateFrustum();
 
-    const sideSpireOffsets = [
-      [-1.7, -1.55, 1.3, 1.4, 2.0],
-      [1.8, -1.65, -1.2, 1.3, 1.9],
-      [-1.2, -1.7, -1.8, 1.1, 1.8],
-      [1.4, -1.6, 1.6, 1.2, 2.1]
-    ];
-    for (const [ox, oy, oz, r, h] of sideSpireOffsets) {
-      const sp = new THREE.Mesh(new THREE.ConeGeometry(r, h, 5), underMat);
-      sp.rotation.x = Math.PI;
-      sp.position.set(ox, oy, oz);
-      terrainGroup.add(sp);
-    }
-
-    // 裝飾石碑與拱柱（解謎期阻擋光線；過關後僅保留中央主石柱散發光芒）
-    (islandDef.pillars || []).forEach((p, idx) => {
-      const wp = tileToWorld(p.x, p.z);
-      const isMain = idx === 0;
-      const pillarNode = this._buildPillar(p, islandDef, isAwakened, isMain);
-      pillarNode.group.position.set(wp.x, 0.18, wp.z);
-      terrainGroup.add(pillarNode.group);
-      this.pillarNodes.push(pillarNode);
-    });
-
-    // 光學解謎機關：僅於尚未甦醒的浮島顯示；過關後即完全消失，騰出更多種植與佈置面積
-    if (!isAwakened) {
-      for (const o of islandDef.optics || []) {
-        const currentDir =
-          islandState.opticsDirs[o.id] !== undefined ? islandState.opticsDirs[o.id] : o.dir || 0;
-        const node = this._buildOpticNode(o, currentDir);
-        const wp = tileToWorld(o.x, o.z);
-        node.group.position.set(wp.x, 0.18, wp.z);
-        this.opticsGroup.add(node.group);
-        this.opticNodes.set(o.id, node);
-      }
+      // 動態調整太陽陰影覆蓋範圍以完整包覆大浮島
+      const shadowHalf = Math.max(8.5, this.islandHalfSpan + 5.5);
+      this.sunLight.shadow.camera.left = -shadowHalf;
+      this.sunLight.shadow.camera.right = shadowHalf;
+      this.sunLight.shadow.camera.top = shadowHalf;
+      this.sunLight.shadow.camera.bottom = -shadowHalf;
+      this.sunLight.shadow.camera.updateProjectionMatrix();
+      this.sunLight.target.position.copy(this.worldCenter);
     }
 
     // 重建既有植栽
     for (const [key, entry] of Object.entries(islandState.plants || {})) {
-      this.syncPlantMesh(key, entry, false);
+      if (this.tileMeshes.has(key)) {
+        this.syncPlantMesh(key, entry, false);
+      }
     }
 
     // 重建既有佈置小物
     for (const [key, entry] of Object.entries(islandState.decorations || {})) {
-      this.syncDecorationMesh(key, entry, false);
+      if (this.tileMeshes.has(key)) {
+        this.syncDecorationMesh(key, entry, false);
+      }
     }
 
     // 重置小旅人位置到安全可走地塊
@@ -2392,7 +2475,7 @@ export class LumenEngine {
         const dist = getPinchDist();
         if (dist !== null && prevPinchDist !== null) {
           const delta = dist - prevPinchDist;
-          this.targetCamZoom = THREE.MathUtils.clamp(this.targetCamZoom + delta * 0.004, 0.65, 1.85);
+          this.targetCamZoom = THREE.MathUtils.clamp(this.targetCamZoom + delta * 0.004, 0.55, 2.8);
         }
         prevPinchDist = dist;
         return;
@@ -2457,7 +2540,7 @@ export class LumenEngine {
       'wheel',
       (e) => {
         e.preventDefault();
-        this.targetCamZoom = THREE.MathUtils.clamp(this.targetCamZoom - e.deltaY * 0.0008, 0.65, 1.85);
+        this.targetCamZoom = THREE.MathUtils.clamp(this.targetCamZoom - e.deltaY * 0.0008, 0.55, 2.8);
       },
       { passive: false }
     );
@@ -2561,8 +2644,10 @@ export class LumenEngine {
   _updateCameraTransform() {
     const horiz = Math.cos(this.camPitch) * this.camDist;
     const vert = Math.sin(this.camPitch) * this.camDist;
-    this.camera.position.set(Math.sin(this.camAngle) * horiz, vert + 0.35, Math.cos(this.camAngle) * horiz);
-    this.camera.lookAt(0, 0.3, 0);
+    const cx = this.worldCenter.x;
+    const cz = this.worldCenter.z;
+    this.camera.position.set(cx + Math.sin(this.camAngle) * horiz, vert + 0.35, cz + Math.cos(this.camAngle) * horiz);
+    this.camera.lookAt(cx, 0.3, cz);
     this.camera.zoom = this.camZoom;
     this.camera.updateProjectionMatrix();
   }
@@ -2602,7 +2687,10 @@ export class LumenEngine {
     this.hemiLight.intensity += (m.hemiIntensity + this.stormFlash * 0.45 - this.hemiLight.intensity) * dt * 2.5;
     this.sunLight.color.lerp(new THREE.Color(m.sunColor), dt * 2.2);
     this.sunLight.intensity += (Math.max(0.4, m.sunIntensity + sunBoost) - this.sunLight.intensity) * dt * 2.5;
-    this.sunLight.position.lerp(new THREE.Vector3(...m.sunPos), dt * 1.8);
+    this.sunLight.position.lerp(
+      new THREE.Vector3(this.worldCenter.x + m.sunPos[0], m.sunPos[1], this.worldCenter.z + m.sunPos[2]),
+      dt * 1.8
+    );
     this.cloudMaterial.color.lerp(new THREE.Color(m.cloudColor), dt * 2.0);
     const weatherCloudBoost = this.currentWeather === 'mist' ? 0.16 : 0;
     this.cloudMaterial.opacity += (Math.min(0.95, m.cloudOpacity + weatherCloudBoost) - this.cloudMaterial.opacity) * dt * 2.0;
@@ -2931,10 +3019,11 @@ export class LumenEngine {
 
       if (v.id === 'crane') {
         const ang = t * 0.42;
+        const r = v.radius + Math.max(0, this.islandHalfSpan - 3.2) * 0.55;
         v.group.position.set(
-          Math.cos(ang) * v.radius,
+          this.worldCenter.x + Math.cos(ang) * r,
           v.height + Math.sin(t * 1.4) * 0.22 + happyLift,
-          Math.sin(ang) * v.radius
+          this.worldCenter.z + Math.sin(ang) * r
         );
         v.group.rotation.y = -ang;
         const flap = Math.sin(t * 5.2) * 0.45;
@@ -2959,10 +3048,11 @@ export class LumenEngine {
         v.group.scale.set(pulse, 1 / pulse, pulse);
       } else if (v.id === 'whale') {
         const ang = t * 0.16;
+        const r = v.orbitRadius + Math.max(0, this.islandHalfSpan - 3.2) * 0.85;
         v.group.position.set(
-          Math.cos(ang) * v.orbitRadius,
+          this.worldCenter.x + Math.cos(ang) * r,
           v.height + Math.sin(t * 0.65) * 0.35 + happyLift,
-          Math.sin(ang) * v.orbitRadius
+          this.worldCenter.z + Math.sin(ang) * r
         );
         v.group.rotation.y = -ang;
         v.tailPivot.rotation.x = Math.sin(t * 2.1) * 0.32;
@@ -2978,8 +3068,8 @@ export class LumenEngine {
       } else if (v.id === 'butterflies') {
         for (const bm of v.members) {
           const bt = t * 0.85 + bm.offset;
-          const bx = Math.sin(bt) * bm.r * 1.4;
-          const bz = Math.sin(bt * 2) * bm.r * 0.75;
+          const bx = this.worldCenter.x + Math.sin(bt) * bm.r * 1.4;
+          const bz = this.worldCenter.z + Math.sin(bt * 2) * bm.r * 0.75;
           bm.bg.position.set(bx, bm.h + Math.sin(bt * 2.4) * 0.18 + happyLift, bz);
           bm.bg.rotation.y = Math.atan2(Math.cos(bt) * 1.4, Math.cos(bt * 2) * 1.5);
           const flap = Math.sin(this.elapsed * 16 + bm.offset) * 0.62;
@@ -2987,10 +3077,11 @@ export class LumenEngine {
           bm.wR.rotation.z = -flap;
         }
       } else if (v.id === 'stardragon') {
+        const r = v.orbitRadius + Math.max(0, this.islandHalfSpan - 3.2) * 0.65;
         for (let i = 0; i < v.segments.length; i++) {
           const segAng = t * 0.48 - i * 0.14;
-          const sx = Math.cos(segAng) * v.orbitRadius;
-          const sz = Math.sin(segAng) * v.orbitRadius;
+          const sx = this.worldCenter.x + Math.cos(segAng) * r;
+          const sz = this.worldCenter.z + Math.sin(segAng) * r;
           const sy = v.height + Math.sin(t * 2.2 - i * 0.65) * 0.32 + happyLift;
           v.segments[i].position.set(sx, sy, sz);
           v.segments[i].rotation.y = -segAng;
