@@ -1,0 +1,26 @@
+# Node / Build outputs
+node_modules/
+www/
+dist/
+
+# Capacitor native generated projects (generated automatically in CI or via cap add)
+android/
+ios/
+
+# Signing keys & certificates (NEVER commit to Git!)
+*.keystore
+*.jks
+*.p12
+*.mobileprovision
+*.cer
+*.pem
+key.properties
+GoogleService-Info.plist
+google-services.json
+
+# OS & Editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.log

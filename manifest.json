@@ -1,0 +1,19 @@
+{
+  "name": "光嶼微瀾 · Lumen Isles",
+  "short_name": "光嶼微瀾",
+  "description": "極簡 3D 等角療癒光影解謎與浮島生態養成遊戲",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#e7ede7",
+  "theme_color": "#e7ede7",
+  "lang": "zh-Hant-TW",
+  "icons": [
+    {
+      "src": "./resources/icon.png",
+      "sizes": "1024x1024",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

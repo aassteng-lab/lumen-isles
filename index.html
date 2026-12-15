@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#e7ede7" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="光嶼微瀾" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="format-detection" content="telephone=no" />
+  <meta name="description" content="《光嶼微瀾》極簡 3D 等角療癒光影解謎與放置生態養成遊戲。" />
+  <meta property="og:title" content="光嶼微瀾 · Lumen Isles" />
+  <meta property="og:description" content="在雲海浮島上轉動稜鏡、喚醒光影色彩、種植幾何植栽並迎接光影小生物來訪。" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='18' fill='%238fb09b'/%3E%3Cpath d='M32 10 L38 26 L54 32 L38 38 L32 54 L26 38 L10 32 L26 26 Z' fill='%23fff0be'/%3E%3C/svg%3E" />
+  <title>光嶼微瀾 · Lumen Isles</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body data-mood="morning">
+  <!-- 柔和漸層天空與星塵層 -->
+  <div id="sky-backdrop" aria-hidden="true">
+    <div id="star-layer"></div>
+    <div id="sun-glow"></div>
+  </div>
+
+  <!-- 3D WebGL 畫布容器 -->
+  <div id="canvas-container"></div>
+
+  <!-- 頂部極簡單行狀態列 -->
+  <header id="top-bar" class="hud-element">
+    <div class="brand-cluster glass-pill">
+      <span class="brand-dot"></span>
+      <div class="brand-text">
+        <h1 class="brand-title">光嶼微瀾</h1>
+        <span id="island-subtitle" class="brand-sub">晨霧草嶼 · 沉睡中</span>
+      </div>
+    </div>
+
+    <div class="resource-cluster">
+      <div id="lumen-pill" class="glass-pill resource-pill" title="微光露珠">
+        <span class="lumen-icon">✦</span>
+        <span id="lumen-count">16</span>
+        <span id="upkeep-tag" class="upkeep-tag hidden"></span>
+        <span class="resource-label">微光</span>
+      </div>
+
+      <div id="essence-pill" class="glass-pill resource-pill essence-pill hidden" title="植萃精華：採集成熟植栽或訪客贈禮獲得，下次播種自動折抵 50% 微光">
+        <span>🌿</span>
+        <span id="essence-count">0</span>
+      </div>
+
+      <div id="blessing-pill" class="glass-pill resource-pill blessing-pill hidden" title="訪客祝福生效中：成長 +20%、露珠收益 +25%">
+        <span id="blessing-text">✨ +25%</span>
+      </div>
+
+      <button id="btn-harvest-all" class="glass-btn accent-btn hidden" title="一鍵領取全部浮島所有已凝結的微光露珠">
+        <span>✨</span>
+        <span class="btn-label">全島領取</span>
+        <span id="harvest-badge" class="mini-badge">0</span>
+      </button>
+
+      <button id="btn-field-guide" class="glass-btn" title="微光生態圖鑑">
+        <span>📖</span>
+        <span class="btn-label">圖鑑</span>
+        <span id="guide-count" class="mini-badge">0/12</span>
+      </button>
+
+      <button id="btn-wardrobe" class="glass-btn icon-only" title="小旅人衣櫥（訪客極低機率贈送神祕服裝）">🧥</button>
+      <button id="btn-tutorial" class="glass-btn icon-only" title="重新開啟新手導覽">❔</button>
+      <button id="btn-photo-mode" class="glass-btn icon-only" title="觀景拍照模式">📷</button>
+      <button id="btn-audio" class="glass-btn icon-only" title="切換音效">🔊</button>
+    </div>
+  </header>
+
+  <!-- 手機／窄螢幕收合式角落快選列（讓中央遊玩區完全清空） -->
+  <div id="mobile-bar" class="hud-element">
+    <div class="mobile-bar-left">
+      <button id="btn-toggle-left" class="glass-pill compact-pill" title="切換浮島與光影共鳴">
+        <span>🏝️</span>
+        <span id="mobile-island-name">晨霧草嶼</span>
+        <span class="caret">▾</span>
+      </button>
+      <button id="btn-mobile-hint" class="glass-pill compact-pill" title="小光蝶提示">🦋</button>
+    </div>
+    <button id="btn-toggle-right" class="glass-pill compact-pill" title="切換日夜光影與微雨">
+      <span id="mobile-mood-label">🌅 晨霧</span>
+      <span class="caret">▾</span>
+    </button>
+  </div>
+
+  <!-- 左側：浮島切換與光影共鳴（手機預設收合，點左上膠囊浮出） -->
+  <aside id="left-panel" class="hud-element side-drawer">
+    <div class="glass-card island-switcher">
+      <div class="drawer-head">
+        <div class="panel-label">雲海浮島</div>
+        <button class="drawer-close" data-close-drawer="left" aria-label="關閉">✕</button>
+      </div>
+      <div id="island-tabs" class="island-tabs"></div>
+    </div>
+
+    <div id="puzzle-status-card" class="glass-card puzzle-card">
+      <div class="puzzle-header">
+        <span class="panel-label">光影共鳴</span>
+        <span id="bud-progress" class="progress-tag">0 / 1</span>
+      </div>
+      <p id="puzzle-hint-text" class="puzzle-hint">轉動稜鏡引導金光照亮花苞。</p>
+      <div id="puzzle-actions" class="puzzle-actions">
+        <button id="btn-gentle-hint" class="tiny-btn" title="喚來小光蝶指引方向">🦋 提示</button>
+      </div>
+    </div>
+  </aside>
+
+  <!-- 右側：光影時段與微氣象（手機預設收合，點右上膠囊浮出） -->
+  <aside id="right-panel" class="hud-element side-drawer">
+    <div class="glass-card mood-panel">
+      <div class="drawer-head">
+        <div class="panel-label">光影與氣候</div>
+        <button class="drawer-close" data-close-drawer="right" aria-label="關閉">✕</button>
+      </div>
+      <div class="mood-grid">
+        <button class="mood-btn active" data-mood="morning" title="晨霧 · D大調五聲">🌅 晨霧</button>
+        <button class="mood-btn" data-mood="day" title="晴空 · G大調豎琴">☀️ 晴空</button>
+        <button class="mood-btn" data-mood="dusk" title="暮色 · F大調暖音">🌇 暮色</button>
+        <button class="mood-btn" data-mood="night" title="星夜 · B小調音樂盒">🌙 星夜</button>
+      </div>
+      <div class="mood-grid weather-grid">
+        <button class="mood-btn active" data-weather="clear" title="微風（清風撥弦）：露珠凝結 +15%">☁️ 微風</button>
+        <button class="mood-btn" data-weather="mist" title="薄霧（霧谷長笛）：成長 +15%、25% 護花不扣採收次數">🌫️ 薄霧</button>
+        <button class="mood-btn" data-weather="rain" title="細雨（雨滴木琴）：成長 +25%、露珠 +5%">🌧️ 細雨</button>
+        <button class="mood-btn" data-weather="stardust" title="星塵（星鈴鐘琴）：露珠 +20%、訪客禮物 +2">✨ 星塵</button>
+        <button class="mood-btn" data-weather="sunbeam" title="暖陽（暖陽豎琴）：成長 +20%、耐久微耗 +15%">🌤️ 暖陽</button>
+        <button class="mood-btn" data-weather="gale" title="疾風（疾風笛鳴）：凝露 +25%、成長 -15%">💨 疾風</button>
+        <button class="mood-btn" data-weather="storm" title="雷雨（遠雷雨鐘）：露珠 +35%、供養消耗 +1">⛈️ 雷雨</button>
+        <button class="mood-btn" data-weather="snow" title="靜雪（靜雪鋼片琴）：耐久減耗 -35%、成長 -20%">❄️ 靜雪</button>
+      </div>
+      <div id="weather-effect-tag" class="weather-effect-tag">平靜微風 · 音律隨時間變化</div>
+      <div class="weather-row">
+        <button id="btn-auto-cycle" class="mood-btn full-width active" title="日夜、氣候與配樂隨時間自然流轉">⏳ 時光緩流：開</button>
+      </div>
+    </div>
+  </aside>
+
+  <!-- 實作驅動式新手導覽精簡條（完成實際點擊操作才會自動前進） -->
+  <div id="tutorial-banner" class="hud-element hidden" role="status" aria-live="polite">
+    <div class="glass-card tutorial-bar">
+      <span id="tutorial-step-badge" class="tutorial-badge">1/5</span>
+      <span id="tutorial-text" class="tutorial-text">點擊發光的「旋轉稜鏡」轉動光束</span>
+      <button id="btn-tutorial-skip" class="tutorial-skip" title="略過導覽">略過</button>
+    </div>
+  </div>
+
+  <!-- 底部：極簡播種與佈置雙分頁工具列 -->
+  <footer id="bottom-dock" class="hud-element">
+    <div class="dock-tabs">
+      <button id="tab-seed" class="dock-tab active" data-dock-tab="seed">🌱 植栽 <span id="tab-seed-cap">0/4</span></button>
+      <button id="tab-deco" class="dock-tab" data-dock-tab="deco">🏮 佈置 <span id="tab-deco-cap">0/2</span></button>
+      <button id="tab-gift" class="dock-tab" data-dock-tab="gift">🎁 禮品</button>
+    </div>
+    <div class="glass-card dock-inner">
+      <button class="tool-btn active" data-tool="interact" title="自由轉動稜鏡、採集微光、輕點小生物互動">
+        <span class="tool-emoji">✨</span>
+        <span class="tool-name">互動</span>
+        <span class="tool-cost">點機關</span>
+      </button>
+      <div class="dock-divider"></div>
+      <div id="seed-buttons" class="seed-buttons"></div>
+      <div id="deco-buttons" class="seed-buttons hidden"></div>
+      <div id="gift-buttons" class="seed-buttons hidden"></div>
+    </div>
+  </footer>
+
+  <!-- 單槽精簡提示吐司（不堆疊、不遮畫面） -->
+  <div id="toast-container" aria-live="polite"></div>
+
+  <!-- 觀景拍照模式浮動列 -->
+  <div id="photo-bar" class="hidden">
+    <div class="glass-pill photo-pill">
+      <span>觀景模式</span>
+      <button id="btn-snap-photo" class="tiny-btn accent-tiny">📸 存照</button>
+      <button id="btn-exit-photo" class="tiny-btn">返回</button>
+    </div>
+  </div>
+
+  <!-- 《小旅人衣櫥》彈窗 -->
+  <div id="wardrobe-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="wardrobe-title">
+    <div class="modal-card glass-card">
+      <div class="modal-header">
+        <div>
+          <h2 id="wardrobe-title">小旅人衣櫥</h2>
+          <p class="modal-sub">與光影訪客互動或送禮時，有極低機率收到訪客贈送的神祕換裝小禮物！</p>
+        </div>
+        <button id="btn-close-wardrobe" class="glass-btn icon-only">✕</button>
+      </div>
+      <div id="wardrobe-grid" class="guide-grid"></div>
+    </div>
+  </div>
+
+  <!-- 《微光生態圖鑑》彈窗 -->
+  <div id="guide-modal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="guide-title">
+    <div class="modal-card glass-card">
+      <div class="modal-header">
+        <div>
+          <h2 id="guide-title">微光生態圖鑑</h2>
+          <p class="modal-sub">記錄悄悄綻放的幾何植栽與前來小憩的光影訪客。</p>
+        </div>
+        <button id="btn-close-guide" class="glass-btn icon-only">✕</button>
+      </div>
+      <div class="guide-sections">
+        <section>
+          <h3 class="section-title">🌱 幾何植栽</h3>
+          <div id="guide-plants" class="guide-grid"></div>
+        </section>
+        <section>
+          <h3 class="section-title">🦋 光影訪客</h3>
+          <div id="guide-visitors" class="guide-grid"></div>
+        </section>
+        <section>
+          <h3 class="section-title">🏮 功能佈置小物</h3>
+          <div id="guide-decos" class="guide-grid"></div>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <!-- 初次進入柔和開場遮罩（同時喚醒 Web Audio） -->
+  <div id="welcome-overlay">
+    <div class="welcome-card glass-card">
+      <div class="welcome-emblem">✦</div>
+      <h2 class="welcome-title">光嶼微瀾</h2>
+      <p class="welcome-subtitle">LUMEN ISLES</p>
+      <p class="welcome-poem">
+        雲海之上，沉睡的幾何浮島正等待一束溫柔的光。<br />
+        輕點稜鏡、喚醒色彩，聽五聲音階在風中慢慢綻放。
+      </p>
+      <button id="btn-enter-world" class="enter-btn">提燈啟程</button>
+      <p class="welcome-controls">
+        點擊稜鏡／地塊互動 · 滑動旋轉視角 · 雙指或滾輪縮放
+      </p>
+    </div>
+  </div>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
