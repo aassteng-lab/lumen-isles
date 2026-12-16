@@ -66,12 +66,19 @@ jobs:
           KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
         working-directory: android
         run: |
-          echo "$KEYSTORE_B64" | base64 --decode > app/release.keystore
+          printf '%s' "$KEYSTORE_B64" | tr -d '\r\n ' | base64 --decode > app/release.keystore
+          CLEAN_STORE_PASS=$(printf '%s' "$STORE_PASS" | tr -d '\r\n')
+          CLEAN_KEY_PASS=$(printf '%s' "$KEY_PASS" | tr -d '\r\n')
+          CLEAN_ALIAS=$(printf '%s' "$KEY_ALIAS" | tr -d '\r\n ')
+          DETECTED_ALIAS=$(keytool -list -keystore app/release.keystore -storepass "$CLEAN_STORE_PASS" | awk -F',' '/PrivateKeyEntry/{print $1; exit}' | tr -d '\r\n ')
+          if [ -n "$DETECTED_ALIAS" ]; then
+            CLEAN_ALIAS="$DETECTED_ALIAS"
+          fi
           ./gradlew bundleRelease \
             -Pandroid.injected.signing.store.file="$(pwd)/app/release.keystore" \
-            -Pandroid.injected.signing.store.password="$STORE_PASS" \
-            -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
-            -Pandroid.injected.signing.key.password="$KEY_PASS"
+            -Pandroid.injected.signing.store.password="$CLEAN_STORE_PASS" \
+            -Pandroid.injected.signing.key.alias="$CLEAN_ALIAS" \
+            -Pandroid.injected.signing.key.password="$CLEAN_KEY_PASS"
 
       - name: Upload Signed Release AAB artifact
         if: env.HAS_KEYSTORE == 'true'
